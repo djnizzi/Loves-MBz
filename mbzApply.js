@@ -21,6 +21,11 @@
 
 (function () {
     var NATIVE_FIELDS = [
+        // The album's name, in the same column MediaMonkey's own properties
+        // dialog writes: Songs.Album, which is what groups the Albums row. Its
+        // key is `albumTitle` so it never collides with `title`, the track's
+        // title: both are offered, and they are different fields.
+        { key: 'albumTitle', label: _('Album'), scope: 'album', native: 'album' },
         { key: 'albumArtist', label: _('Album artist'), scope: 'album', native: 'albumArtist' },
         { key: 'date', label: _('Date'), scope: 'album', native: 'date', kind: 'date', force: true },
         // Year is deliberately not offered: MediaMonkey keeps one date with the
@@ -101,8 +106,15 @@
         return stored.keys.slice();
     }
 
-    /** The saved set, or today's list. Reads a setting, never a tag. */
-    function readFieldSet() {
+    /**
+     * The setting as the host hands it back. MediaMonkey's persistent store
+     * keeps an object written with `app.setValue` — it is in persistent.json —
+     * but `app.getValue` hands back only scalars and answers `undefined` for
+     * that object. 0.7.2-rc3 wrote the set as an object, so every open read
+     * nothing and drew the whole catalogue ticked again. The set is JSON text
+     * now, and an object, from a host that does hand it back, is still read.
+     */
+    function storedFieldSet() {
         var stored = null;
 
         try {
@@ -111,16 +123,30 @@
             stored = null;
         }
 
-        return fieldSetKeys(stored);
+        if (typeof stored === 'string') {
+            try {
+                stored = JSON.parse(stored);
+            } catch (e) {
+                stored = null;
+            }
+        }
+
+        return stored;
+    }
+
+    /** The saved set, or today's list. Reads a setting, never a tag. */
+    function readFieldSet() {
+        return fieldSetKeys(storedFieldSet());
     }
 
     /** @returns {boolean} false when the setting could not be written. */
     function writeFieldSet(keys) {
         var list = Array.isArray(keys) ? keys.slice() : [];
+        var stored = JSON.stringify({ version: FIELD_SET_VERSION, keys: list });
 
         try {
             if (typeof app === 'undefined' || !app.setValue) return false;
-            app.setValue(FIELD_SET_KEY, { version: FIELD_SET_VERSION, keys: list });
+            app.setValue(FIELD_SET_KEY, stored);
         } catch (e) {
             return false;
         }
@@ -359,6 +385,7 @@
                     disc: disc,
                     track: leadingInt(item.number) || leadingInt(item.position),
                     values: {
+                        albumTitle: text(release.title),
                         albumArtist: albumArtist,
                         date: date,
                         origDate: origDate,

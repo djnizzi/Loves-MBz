@@ -4,6 +4,93 @@ All notable changes to Loves MBz, newest first. Version numbers match
 `info.json` and the git tags. A test build names its channel in the window
 footer and in the package, because `info.json` must stay three numbers.
 
+## 0.7.2 "Looking Good" (2026-11-27)
+
+Readability of the window, and two things Track Properties has: the album is
+walkable from inside it, and the album's name is a field like the rest.
+
+- **Three tabs.** The window is **ID and changes**, **Fields to write** and
+  **Tags vs. Library**, so the field table no longer sits under the comparison
+  and the first tab ends with the tracks.
+- **Each tab is its own card.** The field groups lost the box drawn around them;
+  the tab title is the heading, so each tab is one card.
+- **The tag editor is gone.** Every MusicBrainz tag the window offers comes from
+  the release it read, so writing those tags by hand was a second path to the
+  same values. Its tab went with it; the strip that pushes a tag's ID into the
+  library is a tab of its own.
+- **Update library writes without asking.** You picked the release out of the
+  group, or the window read it from the tag, so pressing the button is the
+  confirmation: one press writes the ID onto the album or artist row, and the
+  line under the release ID field reports it.
+- **The strip is a tab: "Tags vs. Library".** The disagreements used to sit as
+  three short lines squeezed into the middle of the first tab. They are now the
+  window's third tab, each row using the tab's full width — both IDs printed
+  whole, so they can be checked against the field — with **Update library**
+  under the sentence at the left edge. The tab title says what the rows are, so
+  the lead-in sentence they used to repeat is gone, and a tab with nothing to
+  reconcile says the tags and the library agree (or that the tags could not be
+  read) instead of looking broken. A page installed before the tab existed gets
+  it built around its strip. **Update library** now says what it is doing in
+  that tab, with the busy ring beside it: an artist's row can take seconds, and
+  the sentence used to appear far above the press, under the album release ID
+  field, which belongs to **Save ID**.
+- **The window lets go of its tab strip.** The strip's `selected` listener was
+  registered on MediaMonkey's `Tabs` control object instead of its container
+  element, and each reopen of the cached page built a second strip. The host
+  unlistens the object it was given, so closing MediaMonkey — or the window
+  cache — asked the control to drop a listener its container never had, and the
+  host reported *listen was not called on this object*. The listener now sits
+  on the strip's container, is registered once, and the strip from an earlier
+  open is reused instead of doubled.
+- **Every aside is italic.** Notes, the pending sentence in the footer, the
+  reasons in the **Fields to write** table, the links row's lead-in and the
+  strip's lines are helper text, and the window pins that inline as well as by
+  class — the host applies its skin sheet after the page's, and a page kept from
+  an earlier install carries none of the new classes. Only a field name stays
+  upright.
+- **Both Apply buttons are primary.** **Apply** and **Apply and close** carry the
+  host's default marker, so the skin colours them as the window's action without
+  changing their size — the host `Buttons` control that drew them too large is
+  gone.
+- **Previous and Next walk the list.** With one library track selected, the
+  header carries them beside **Retry**, and they do what the stock Properties
+  dialog's buttons do: the previous or next row of the list the track sits in is
+  selected in the library itself, and the window reloads around it with its own
+  comparison and its own ticks. Nothing is written until Apply. The list comes
+  from `uitools.getTracklist()` in the main window — the source the stock dialog
+  walks — and the selection is moved with its own `modifyAsync`, so the view and
+  the window agree. rc1 instead read the album with a query ordered by
+  `CDNumber`, which is not a column of the `Songs` table: selecting one track
+  raised *no such column: CDNumber*. The window reads no album at all now.
+- **The footer runs the other way.** The build stamp reads first on the left,
+  then the sentence saying what Apply would write, and the two buttons close the
+  row on the right.
+- **Each tab keeps a gutter.** Every panel has `1rem` of padding on all four
+  sides, so the cards and tables no longer touch the tab strip, the window's
+  edges or the footer.
+- **A long release group is five rows until asked.** The card lists the first
+  five releases and a **Show all N releases** link that opens the rest; loading
+  another release closes it again.
+- **Album title is offered.** The release title now has a row of its own,
+  `albumTitle`, written to MediaMonkey's **Album** field — the same column the
+  properties dialog writes, which is what groups the `Albums` row. It is keyed
+  apart from the track's `title` so both rows exist and neither overwrites the
+  other.
+- **The field ticks stick.** Unticking fields in the add-on's configuration page
+  and reopening it drew every field ticked again. MediaMonkey's persistent store
+  keeps the object `app.setValue` was given — it sits in `persistent.json` — but
+  `app.getValue` hands back only scalars and answers `undefined` for it, so the
+  page read no set at all and fell back to the whole catalogue. The set is
+  written and read as JSON text now, and the object shape earlier builds stored
+  is still read where a host does hand it back.
+- **A library row without a release ID uses the tag.** When `Albums.MBGID` is
+  empty but the tracks carry `MUSICBRAINZ_ALBUMID`, the window reads that
+  release instead of stopping at *This album has no MusicBrainz release ID*. The
+  ID comes from the tags the window already read for the selection, so the
+  fallback costs no extra read, and nothing is written: **Save ID** and the
+  strip's **Update library** are still what put the ID on the album. A row that
+  has an ID stays the lookup key, whatever the tags say.
+
 ## 0.7.1 "Tidying up" (2026-11-25)
 
 The 0.7 job: every field the audit found is reachable, the window offers only

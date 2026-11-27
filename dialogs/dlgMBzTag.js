@@ -21,13 +21,13 @@ localRequirejs('mbzMbgid');
  * The build this window belongs to, shown in the footer. Keep it equal to
  * info.json: tests/tag-path.test.js fails when the two disagree.
  * MediaMonkey only accepts a three-number manifest version, so a test build
- * carries its channel separately and reads as 0.6.3-rc1 in the footer.
+ * carries its channel separately and reads as 0.7.2-rc3 in the footer.
  */
-var ADDON_VERSION = '0.7.1';
+var ADDON_VERSION = '0.7.2';
 var BUILD_CHANNEL = '';   // '' for a release build
 
 /* Filled in by tools/build-mmip.js; empty when the dialog runs from source. */
-var BUILD_TIME = '2026-11-25 21:15';
+var BUILD_TIME = '2026-11-29 12:10';
 
 /* Restored whenever a release finally loads, so an error note does not linger. */
 var DEFAULT_NOTE = _('Nothing is written until Apply. Closing the window writes nothing.');
@@ -217,20 +217,6 @@ function mbzTagSearchUrl(album, artist) {
         '&type=release&method=advanced';
 }
 
-/** MP3 keeps several artists in one ID3v2.3 frame joined with '/'. */
-function mbzTagSeparatorForFile(path) {
-    var text = String(path || '').toLowerCase();
-    var dot = text.lastIndexOf('.');
-    var ext = dot >= 0 ? text.slice(dot + 1) : '';
-    return (ext === 'mp3') ? '/' : '; ';
-}
-
-/** Artist IDs are the tag names several rows legitimately share. */
-function mbzTagAppendsToExisting(title) {
-    var name = String(title || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
-    return name === 'MUSICBRAINZARTISTID' || name === 'MUSICBRAINZALBUMARTISTID';
-}
-
 function init(params) {
     var wnd = this;
     wnd.title = (params && params.title) ? params.title : _('Tag from MusicBrainz');
@@ -247,6 +233,9 @@ function init(params) {
         summary: qid('summary'),
         working: qid('working'),
         btnRetry: qid('btnRetry'),
+        // Built by ensureStepButtons() when the installed page has none.
+        btnPrevTrack: qid('btnPrevTrack'),
+        btnNextTrack: qid('btnNextTrack'),
         btnApplyClose: qid('btnApplyClose'),
         warning: qid('warning'),
         searchRow: qid('searchRow'),
@@ -269,17 +258,11 @@ function init(params) {
         // name goes through qid(). `ensureTabs()` drops a stale card.
         trackSection: qid('trackSection'),
         trackRows: qid('trackRows'),
-        tagSummary: qid('tagSummary'),
-        tagTable: qid('tagTable'),
-        tagRows: qid('tagRows'),
-        tagEmpty: qid('tagEmpty'),
-        tagStatus: qid('tagStatus'),
-        suggestBar: qid('suggestBar'),
         divergeBar: qid('divergeBar'),
-        addBar: qid('addBar'),
-        addTag: qid('addTag'),
-        addValue: qid('addValue'),
-        addButton: qid('addButton'),
+        panelDiverge: qid('panelDiverge'),
+        divergeStatus: qid('divergeStatus'),
+        divergeSpinner: qid('divergeSpinner'),
+        divergeStatusText: qid('divergeStatusText'),
         btnApply: qid('btnApply'),
         pendingSummary: qid('pendingSummary'),
         buildStamp: qid('buildStamp'),
@@ -296,24 +279,28 @@ function init(params) {
         groupReleases: [],
         groupMessage: '',
         groupRetryable: false,
+        // The group card previews five releases; this says whether the handle
+        // has opened the rest.
+        groupExpanded: false,
         pickedReleaseId: '',
         plan: null,
+        // The selection's MusicBrainz tags, read for the strip and as the
+        // release ID fallback. The window never writes them (0.7.2): every one
+        // of those tags comes from the release it just read.
         rows: [],
-        suggestions: [],
         tagsById: null,
         tagsUnreadable: false,
         fileTagLists: null,
         fileReleaseId: '',
-        lookup: null,
         natives: null,
         groupIds: [],
         groupNative: null,
         groupArtists: null,
         artists: [],
         albumTracks: 0,
-        fileSeparator: '; ',
-        addTagChoices: false,
         busy: false,
+        libraryBusy: false,
+        libraryStatus: '',
         readOnly: false,
         offered: null           // the saved set: the fields the window offers
     };
@@ -345,8 +332,31 @@ function init(params) {
     }
 
     /* The labels that carry sentences rather than values. */
-    var INFO_LABELS = ['summary', 'warning', 'searchStatus', 'albumIdStatus', 'tagSummary',
-        'tagEmpty', 'tagStatus', 'note', 'pendingSummary', 'applyStatus'];
+    var INFO_LABELS = ['summary', 'warning', 'searchStatus', 'albumIdStatus', 'note',
+        'pendingSummary', 'applyStatus'];
+
+    /**
+     * The asides, by the classes the window gives them: notes, the strip's
+     * lines, the reasons in the field table, the pending sentence, the links
+     * row's lead-in. They are italic by class and pinned inline as well, because
+     * the host applies its skin sheet after this document's and MediaMonkey
+     * keeps the page it loaded at start-up: a sentence drawn by a script newer
+     * than the installed page must not come out upright.
+     */
+    var HELPER_SELECTOR = '.mbzNote, .mbzInfo, .mbzPending, .mbzWarning, .mbzHelp, .mbzDivergeText';
+
+    function pinHelperText(root) {
+        var scope = root || (typeof document !== 'undefined' ? document : null);
+        if (!scope || typeof scope.querySelectorAll !== 'function') return;
+
+        var nodes = scope.querySelectorAll(HELPER_SELECTOR);
+
+        for (var i = 0; i < nodes.length; i++) {
+            if (nodes[i].style && nodes[i].style.setProperty) {
+                nodes[i].style.setProperty('font-style', 'italic', 'important');
+            }
+        }
+    }
 
     /**
      * Pin the asides italic, inline: the skin sheet cannot reset an inline
@@ -360,6 +370,8 @@ function init(params) {
                 element.style.setProperty('font-style', 'italic', 'important');
             }
         });
+
+        pinHelperText();
     }
 
     /** Pin the gap between the cards, inline, for the same reason. */
@@ -373,6 +385,52 @@ function init(params) {
                 cards[i].style.setProperty('margin', '0 0 1rem 0', 'important');
             }
         }
+    }
+
+    /**
+     * The gutter of every tab, pinned inline like the cards' gap: a page
+     * MediaMonkey loaded before the padding gets one on all four sides too.
+     */
+    function pinPanelPadding() {
+        if (typeof document.querySelectorAll !== 'function') return;
+
+        var panels = document.querySelectorAll('.mbzPanel');
+
+        for (var i = 0; i < panels.length; i++) {
+            if (panels[i].style && panels[i].style.setProperty) {
+                panels[i].style.setProperty('box-sizing', 'border-box', 'important');
+                panels[i].style.setProperty('padding', '1rem', 'important');
+            }
+        }
+    }
+
+    /**
+     * The footer reads left to right: the build stamp, what Apply would write,
+     * then the buttons at the right edge. A page installed before that move has
+     * the buttons first, so they are moved here, and the stamp's old rule
+     * pushed it right with `margin-left: auto`, which is cleared inline because
+     * the page keeps the rule.
+     */
+    function ensureFooterOrder() {
+        if (typeof document === 'undefined') return;
+
+        var row = (UI.btnApply && UI.btnApply.parentNode)
+            || (UI.buildStamp && UI.buildStamp.parentNode);
+        if (!row || !row.appendChild) return;
+
+        if (UI.buildStamp && UI.buildStamp.style) UI.buildStamp.style.marginLeft = '0';
+
+        // The status line grows, so the buttons stay at the right edge whatever
+        // the sentence before them says.
+        if (UI.applyStatus && UI.applyStatus.style) {
+            UI.applyStatus.style.flex = '1 1 auto';
+            UI.applyStatus.style.minWidth = '0';
+        }
+
+        [UI.buildStamp, UI.pendingSummary, UI.applyStatus, UI.btnApply, UI.btnApplyClose]
+            .forEach(function (node) {
+                if (node && node.parentNode === row) row.appendChild(node);
+            });
     }
 
     function setWarning(text) {
@@ -393,10 +451,6 @@ function init(params) {
         UI.applyStatus.textContent = text || '';
     }
 
-    function setTagStatus(text) {
-        if (UI.tagStatus) UI.tagStatus.textContent = text || '';
-    }
-
     function show(element, visible) {
         if (!element) return;
 
@@ -406,6 +460,10 @@ function init(params) {
                 if (element.style.removeProperty) element.style.removeProperty('display');
                 else element.style.display = '';
             }
+
+            // Whatever the block holds is helper text or data drawn a moment
+            // ago: pin its asides now that they are on screen.
+            pinHelperText(element);
             return;
         }
 
@@ -478,37 +536,51 @@ function init(params) {
      */
     var spinTimer = null;
     var spinAngle = 0;
-    var spinElement = null;
+    // More than one ring can turn at once — the header's while a release is
+    // read, the strip's while a library row is written — so the timer turns
+    // every ring that asked for it, not the last one to ask.
+    var spinElements = [];
 
     function startSpin(spinner) {
-        spinElement = spinner;
+        if (spinner && spinElements.indexOf(spinner) < 0) spinElements.push(spinner);
         if (spinTimer || typeof setInterval !== 'function') return;
 
         spinAngle = 0;
 
         spinTimer = setInterval(function () {
-            var target = spinElement;
-            if (!target || !target.style) return;
-
             spinAngle = (spinAngle + 30) % 360;
-            if (target.style.setProperty) {
-                target.style.setProperty('transform', 'rotate(' + spinAngle + 'deg)');
-            } else {
-                target.style.transform = 'rotate(' + spinAngle + 'deg)';
+
+            for (var i = 0; i < spinElements.length; i++) {
+                var target = spinElements[i];
+                if (!target || !target.style) continue;
+
+                if (target.style.setProperty) {
+                    target.style.setProperty('transform', 'rotate(' + spinAngle + 'deg)');
+                } else {
+                    target.style.transform = 'rotate(' + spinAngle + 'deg)';
+                }
             }
         }, 80);
     }
 
     function stopSpin(spinner) {
-        if (spinTimer) {
-            clearInterval(spinTimer);
-            spinTimer = null;
+        if (spinner) {
+            var at = spinElements.indexOf(spinner);
+            if (at >= 0) spinElements.splice(at, 1);
+        } else {
+            spinElements = [];
         }
-
-        spinElement = null;
 
         if (spinner && spinner.style && spinner.style.removeProperty) {
             spinner.style.removeProperty('transform');
+        }
+
+        // The timer lives while any ring does.
+        if (spinElements.length && spinTimer) return;
+
+        if (spinTimer) {
+            clearInterval(spinTimer);
+            spinTimer = null;
         }
     }
 
@@ -687,13 +759,15 @@ function init(params) {
         if (UI.fieldRows) UI.fieldRows.textContent = '';
         if (UI.trackRows) UI.trackRows.textContent = '';
         if (UI.groupRows) UI.groupRows.textContent = '';
-        if (UI.tagRows) UI.tagRows.textContent = '';
         state.groupReleases = [];
         state.groupMessage = '';
         state.groupRetryable = false;
+        state.groupExpanded = false;
         state.pickedReleaseId = '';
         if (UI.divergeBar) UI.divergeBar.textContent = '';
-        if (UI.suggestBar) UI.suggestBar.textContent = '';
+        state.libraryBusy = false;
+        state.libraryStatus = '';
+        syncDivergeStatus();
         if (UI.linksBar) UI.linksBar.textContent = '';
         if (UI.albumIdStatus) UI.albumIdStatus.textContent = '';
         state.fileTagLists = null;
@@ -704,10 +778,6 @@ function init(params) {
         show(UI.metaScroll, false);
         show(UI.trackSection, false);
         syncGroupCard();
-        show(UI.divergeBar, false);
-        show(UI.suggestBar, false);
-        show(UI.tagTable, true);
-        show(UI.tagEmpty, false);
 
         // The field table is the catalogue, so it is filled before a release
         // arrives as well; a row gains its tick once the plan says it changes.
@@ -716,9 +786,7 @@ function init(params) {
         fitScrollColumn();
 
         setStatus('');
-        setTagStatus('');
         setWarning('');
-        setTagSummary('');
         setSearch('');
         syncReleaseCard();
     }
@@ -839,7 +907,7 @@ function init(params) {
         }
 
         var label = document.createElement('label');
-        label.className = 'mbzLabel';
+        label.className = 'mbzHelp';
         label.textContent = _('Open in MusicBrainz:');
         UI.linksBar.appendChild(label);
         UI.linksBar.appendChild(gap());
@@ -905,12 +973,19 @@ function init(params) {
 
     /* The renders fill their tables synchronously; this runs right after. */
     function scheduleTableSync() {
+        var run = function () {
+            syncTables();
+            // The render that asked for this has just built its cells, so the
+            // reasons and notes it added are pinned here, after the DOM exists.
+            pinHelperText();
+        };
+
         if (typeof window.requestAnimationFrame === 'function') {
-            window.requestAnimationFrame(syncTables);
+            window.requestAnimationFrame(run);
             return;
         }
 
-        setTimeout(syncTables, 0);
+        setTimeout(run, 0);
     }
 
     function pinFieldLayout() {
@@ -930,17 +1005,6 @@ function init(params) {
             idControl.edit.style.setProperty('width', '100%', 'important');
         }
 
-        var valueControl = mbzTagControl(UI.addValue);
-
-        if (UI.addValue && UI.addValue.style) {
-            UI.addValue.style.setProperty('display', 'flex', 'important');
-            UI.addValue.style.setProperty('align-items', 'center', 'important');
-        }
-
-        if (valueControl && valueControl.edit && valueControl.edit.style) {
-            valueControl.edit.style.setProperty('align-self', 'center', 'important');
-            valueControl.edit.style.setProperty('width', '100%', 'important');
-        }
     }
 
     function fitScrollColumn() {
@@ -1038,7 +1102,11 @@ function init(params) {
 
         metaPairs = [];
         setSearch('');
-        setNote(DEFAULT_NOTE);
+        // A release the tracks' own tag pointed at is not the album's yet: the
+        // field is where its ID becomes one, so say where it came from.
+        setNote(result && result.fromTag
+            ? _('This release ID came from the tracks\' MUSICBRAINZ_ALBUMID tag, because the album has none. Save ID puts it on the album.')
+            : DEFAULT_NOTE);
 
         addMeta(_('Artist'), mbzTagCredit(release));
         addMeta(_('Date'), mbzTagText(release.date));
@@ -1096,7 +1164,7 @@ function init(params) {
             ? (fileId
                 ? sprintf(_('These files carry release ID %s. Nothing was requested.'), fileId)
                 : _('These files are outside the library: no release is loaded.'))
-            : _('This album has no MusicBrainz release ID. Nothing was requested.'), !files);
+            : _('Neither the album nor its tracks\' tags carry a MusicBrainz release ID. Nothing was requested.'), !files);
 
         var info = searchTerms();
         if (info) setSearch(mbzTagSearchUrl(info.album, info.artist));
@@ -1241,9 +1309,7 @@ function init(params) {
         }
 
         // No prompt: the field exists to be saved, the write is one column, and
-        // the line under it says what was written. Only **Update library** in
-        // the disagreement strip still asks, because it acts on the tag's value
-        // rather than on something typed here.
+        // the line under it says what was written.
         write();
     }
 
@@ -1334,6 +1400,9 @@ function init(params) {
      * plain ASCII.
      */
     var GROUP_LOADED_GLYPH = '\u2713';    // this is the release in the window
+
+    /** How many releases the group card shows before its handle expands it. */
+    var GROUP_PREVIEW_COUNT = 5;
 
     /**
      * The card, built from script when the page does not have it. MediaMonkey
@@ -1448,6 +1517,7 @@ function init(params) {
 
         row.appendChild(cell);
         UI.groupRows.appendChild(row);
+        pinHelperText(UI.groupRows);
 
         syncGroupCard();
         fitScrollColumn();
@@ -1489,7 +1559,12 @@ function init(params) {
             return;
         }
 
-        releases.forEach(function (release) {
+        // A group can run to dozens of releases and this card is the first
+        // thing in the window, so it previews a few and offers the rest.
+        var expanded = !!state.groupExpanded;
+        var shown = expanded ? releases : releases.slice(0, GROUP_PREVIEW_COUNT);
+
+        shown.forEach(function (release) {
             var row = document.createElement('tr');
             var isCurrent = release.id === current;
 
@@ -1540,8 +1615,48 @@ function init(params) {
             UI.groupRows.appendChild(row);
         });
 
+        if (releases.length > GROUP_PREVIEW_COUNT) {
+            UI.groupRows.appendChild(groupMoreRow(releases.length, expanded));
+        }
+
         syncGroupCard();
         fitScrollColumn();
+    }
+
+    /**
+     * The handle under the list: the group previews five releases, because a
+     * group can run to dozens and this card is the first thing in the window.
+     * It is a row of the same table, so it keeps the columns, and a link like
+     * `use this`, so it reads as one more thing the list does.
+     */
+    function groupMoreRow(total, expanded) {
+        var row = document.createElement('tr');
+        var cell = document.createElement('td');
+        cell.setAttribute('colspan', '6');
+        // Inline, so the handle keeps its spacing on a page older than it.
+        cell.style.paddingTop = '6px';
+
+        var link = document.createElement('a');
+        link.href = '#';
+        link.className = 'hotlink';
+        // Inline for the same reason: an old page's sheet must not drop them.
+        link.style.cursor = 'pointer';
+        link.style.whiteSpace = 'nowrap';
+        link.textContent = expanded
+            ? _('Show fewer')
+            : sprintf(_('Show all %d releases'), total);
+        link.title = expanded
+            ? sprintf(_('Show just the first %d releases.'), GROUP_PREVIEW_COUNT)
+            : _('Show every release of this group.');
+        link.setAttribute('aria-label', link.title);
+        // The rows are rebuilt after a pick, which happens while the window is
+        // locked: the handle must be drawn locked too.
+        link.setAttribute('data-group-expand', expanded ? 'less' : 'more');
+        if (state.busy || state.readOnly) link.classList.add('mbzDisabled');
+
+        cell.appendChild(link);
+        row.appendChild(cell);
+        return row;
     }
 
     /**
@@ -1570,6 +1685,7 @@ function init(params) {
             renderRelease({ release: loaded, releaseId: loaded.id });
             setAlbumIdStatus(GROUP_PICKED_NOTE);
             syncAlbumIdInput();
+            state.groupExpanded = false;
             renderGroupReleases();
 
             return buildPlanAsync(loaded).then(function () {
@@ -1597,6 +1713,17 @@ function init(params) {
         var node = target;
 
         while (node && node !== UI.groupRows) {
+            var expand = node.getAttribute && node.getAttribute('data-group-expand');
+
+            if (expand) {
+                if (event.preventDefault) event.preventDefault();
+                if (state.busy || state.readOnly) return;
+
+                state.groupExpanded = expand === 'more';
+                renderGroupReleases();
+                return;
+            }
+
             var releaseId = node.getAttribute && node.getAttribute('data-release');
 
             if (releaseId) {
@@ -1624,6 +1751,7 @@ function init(params) {
 
         state.groupReleases = [];
         state.groupRetryable = false;
+        state.groupExpanded = false;
         if (!keepCard) state.groupMessage = '';
         renderGroupReleases();
 
@@ -1666,7 +1794,7 @@ function init(params) {
     }
 
     /* ---------------------------------------------------------------- *
-     * The two tabs and the saved field set (0.7.1)
+     * The tabs and the saved field set (0.7.1)
      * ---------------------------------------------------------------- */
 
     var FIELD_TABLE_NOTE = _('The fields that are on in the add-on configuration are listed here. Tick one to write it with this Apply; a field whose value already matches has no tick.');
@@ -1687,7 +1815,7 @@ function init(params) {
     /**
      * One tab at a time. The window switches its own panels: the host's tab
      * control belongs to its properties modal, whose tabs load a track, and
-     * this window loads its own selection, so the split is two panels in the
+     * this window loads its own selection, so the split is three panels in the
      * one scrolling column the guard pins.
      */
     function showTab(name) {
@@ -1695,16 +1823,18 @@ function init(params) {
         // them, and listens for the switch itself.
         if (UI.tabs) return;
 
-        var changes = name !== 'tagSet';
+        var panel = (name === 'tagSet' || name === 'diverge') ? name : 'changes';
 
-        show(UI.panelChanges, changes);
-        show(UI.panelTagSet, !changes);
+        show(UI.panelChanges, panel === 'changes');
+        show(UI.panelDiverge, panel === 'diverge');
+        show(UI.panelTagSet, panel === 'tagSet');
 
-        if (UI.tabChanges) UI.tabChanges.classList.toggle('mbzTabActive', changes);
-        if (UI.tabTagSet) UI.tabTagSet.classList.toggle('mbzTabActive', !changes);
+        if (UI.tabChanges) UI.tabChanges.classList.toggle('mbzTabActive', panel === 'changes');
+        if (UI.tabDiverge) UI.tabDiverge.classList.toggle('mbzTabActive', panel === 'diverge');
+        if (UI.tabTagSet) UI.tabTagSet.classList.toggle('mbzTabActive', panel === 'tagSet');
 
         // The column's height is fixed, so it is measured again now that the
-        // other panel is under it.
+        // other panels are under it.
         fitScrollColumn();
     }
 
@@ -1751,11 +1881,15 @@ function init(params) {
      * gets one built here.
      */
     function buildFieldSetPanel(host) {
-        var panel = host || makeNode('div', 'mbzPanel mbzHidden', 'panelTagSet');
-        var card = makeNode('fieldset', 'mbzSection mbzCard');
+        var panel = host || makeNode('div', 'mbzPanel mbzSection mbzHidden', 'panelTagSet');
 
-        card.appendChild(makeNode('legend', 'mbzCardTitle', '', _('Fields to write')));
-        card.appendChild(makeNode('label', 'mbzInfo', '', FIELD_TABLE_NOTE));
+        // One card per tab needs no card around it: the tab title names it. A
+        // panel the page already carries keeps the padding the card used to add.
+        if (panel.classList && !panel.classList.contains('mbzSection')) {
+            panel.classList.add('mbzSection');
+        }
+
+        panel.appendChild(makeNode('label', 'mbzInfo', '', FIELD_TABLE_NOTE));
 
         var table = makeNode('table', 'mbzTable');
         var thead = makeNode('thead');
@@ -1771,9 +1905,7 @@ function init(params) {
         // listed, and the tick on a listed field decides this Apply.
         var rows = makeNode('tbody', '', 'fieldRows');
         table.appendChild(rows);
-        card.appendChild(table);
-
-        panel.appendChild(card);
+        panel.appendChild(table);
 
         UI.panelTagSet = panel;
         UI.fieldTable = table;
@@ -1800,7 +1932,7 @@ function init(params) {
 
     /**
      * The host's own tab strip, the one the properties modal draws: a `Tabs`
-     * control with one content panel per tab. The window hands it the two
+     * control with one content panel per tab. The window hands it the three
      * panels it already has, so the cards, their wiring and the one scrolling
      * column stay exactly as they are and only the strip is the host's.
      *
@@ -1808,18 +1940,41 @@ function init(params) {
      *          falls back to its own bar, so no panel is ever unreachable.
      */
     function buildHostTabs() {
-        if (!UI.scrollColumn || !UI.panelChanges || !UI.panelTagSet) return false;
+        if (!UI.scrollColumn || !UI.panelChanges || !UI.panelDiverge || !UI.panelTagSet) return false;
         if (typeof document === 'undefined' || typeof initializeControl !== 'function') return false;
 
-        var host = makeNode('div', 'mbzTabs', 'tabsHost');
-        host.setAttribute('data-control-class', 'Tabs');
-        UI.scrollColumn.insertBefore(host, UI.panelChanges);
+        // The host keeps this page between opens, so the strip and its control
+        // are still here from the last one: adopt them. A second control in the
+        // same page would leave the first one's listeners behind, and the host
+        // cannot unlisten what it no longer finds.
+        var host = UI.tabsHost || (UI.scrollColumn.querySelector
+            ? UI.scrollColumn.querySelector('[data-id="tabsHost"]')
+            : null);
+
+        // A strip whose control the host already tore down cannot be adopted:
+        // the panels go back to the column before the empty strip is dropped,
+        // so a fresh one takes them and the cards stay on screen.
+        if (host && !host.controlClass && !host.getAttribute('data-control-class')) {
+            if (UI.panelChanges.parentNode !== UI.scrollColumn) UI.scrollColumn.appendChild(UI.panelChanges);
+            if (UI.panelDiverge.parentNode !== UI.scrollColumn) UI.scrollColumn.appendChild(UI.panelDiverge);
+            if (UI.panelTagSet.parentNode !== UI.scrollColumn) UI.scrollColumn.appendChild(UI.panelTagSet);
+            removeNode(host);
+            host = null;
+        }
+
+        if (!host) {
+            host = makeNode('div', 'mbzTabs', 'tabsHost');
+            host.setAttribute('data-control-class', 'Tabs');
+            UI.scrollColumn.insertBefore(host, UI.panelChanges);
+        }
 
         try {
             initializeControl(host);
         } catch (e) {
-            removeNode(host);
-            return false;
+            if (!host.controlClass) {
+                removeNode(host);
+                return false;
+            }
         }
 
         var tabs = host.controlClass;
@@ -1828,24 +1983,29 @@ function init(params) {
             return false;
         }
 
-        // A fresh control may arrive with a starting tab; this window draws
-        // exactly the two it has panels for.
-        if (tabs.length && typeof tabs.closeTab === 'function') {
-            while (tabs.length) tabs.closeTab(tabs.items[0]);
-        }
+        // A control from an earlier open already carries all three tabs and
+        // their panels; a fresh one may arrive with a starting tab of its own.
+        // Either way this window draws exactly the three tabs it has panels
+        // for.
+        if (tabs.length !== 3) {
+            if (tabs.length && typeof tabs.closeTab === 'function') {
+                while (tabs.length) tabs.closeTab(tabs.items[0]);
+            }
 
-        try {
-            tabs.addTab(_('ID and changes'));
-            tabs.addTab(_('Fields to write'));
-        } catch (e) {
-            removeNode(host);
-            return false;
+            try {
+                tabs.addTab(_('ID and changes'));
+                tabs.addTab(_('Fields to write'));
+                tabs.addTab(_('Tags vs. Library'));
+            } catch (e) {
+                removeNode(host);
+                return false;
+            }
         }
 
         var panels = tabs.panels || [];
         var count = panels.length;
 
-        if (count < 2) {
+        if (count < 3) {
             removeNode(host);
             return false;
         }
@@ -1853,31 +2013,56 @@ function init(params) {
         // The panels are moved after the control exists, so a host that draws
         // no panels leaves the window's own layout untouched for the fallback.
         clearHidden(UI.panelChanges);
+        clearHidden(UI.panelDiverge);
         clearHidden(UI.panelTagSet);
-        panels[count - 2].appendChild(UI.panelChanges);
-        panels[count - 1].appendChild(UI.panelTagSet);
+        panels[count - 3].appendChild(UI.panelChanges);
+        panels[count - 2].appendChild(UI.panelTagSet);
+        panels[count - 1].appendChild(UI.panelDiverge);
 
         UI.tabsHost = host;
         UI.tabs = tabs;
         return true;
     }
 
-    /** The column has a fixed height, so a panel that is shown is sized again. */
+    /**
+     * The column has a fixed height, so a panel that is shown is sized again.
+     *
+     * The listener goes on the strip's **container element**, the object the
+     * control raises `selected` from — never on the control object itself. The
+     * host unlistens the object it was handed, and a control object sends that
+     * to `Tabs.removeEventListener`, which then unlistens its container for a
+     * function the container never heard: MediaMonkey tears the window down
+     * with "listen was not called on this object". The page also outlives an
+     * open, so the handler is swapped on `window` and registered once, instead
+     * of leaving one closure per open behind.
+     */
     function listenTabChange() {
         if (!UI.tabs) return;
 
-        var onTab = function () {
+        window._mbzTabSelected = function () {
             scheduleTableSync();
             fitScrollColumn();
         };
 
+        if (window._mbzTabListener) return;
+
+        var target = UI.tabsHost || (UI.tabs && UI.tabs.container) || null;
+        if (!target) return;
+
+        var onTab = function () {
+            if (typeof window._mbzTabSelected === 'function') window._mbzTabSelected();
+        };
+
         try {
-            if (typeof app !== 'undefined' && app.listen) {
-                app.listen(UI.tabs, 'selected', onTab);
+            if (typeof window.localListen === 'function') {
+                window.localListen(target, 'selected', onTab);
+            } else if (typeof app !== 'undefined' && app.listen) {
+                app.listen(target, 'selected', onTab);
+            } else {
                 return;
             }
 
-            if (typeof UI.tabs.localListen === 'function') UI.tabs.localListen(UI.tabs, 'selected', onTab);
+            window._mbzTabListener = onTab;
         } catch (e) {
             // A host that will not listen still shows the panel; it is then
             // measured on resize and after the next render, not on the switch.
@@ -1891,17 +2076,47 @@ function init(params) {
         var bar = makeNode('div', 'flex row mbzTabBar', 'tabBar');
         var changes = makeNode('div', 'button mbzButton mbzTab mbzTabActive', 'tabChanges', _('ID and changes'));
         var tagSet = makeNode('div', 'button mbzButton mbzTab', 'tabTagSet', _('Fields to write'));
+        var diverge = makeNode('div', 'button mbzButton mbzTab', 'tabDiverge', _('Tags vs. Library'));
 
         changes.setAttribute('data-tab', 'changes');
+        diverge.setAttribute('data-tab', 'diverge');
         tagSet.setAttribute('data-tab', 'tagSet');
 
         bar.appendChild(changes);
         bar.appendChild(tagSet);
+        bar.appendChild(diverge);
         host.insertBefore(bar, UI.scrollColumn);
 
         UI.tabBar = bar;
         UI.tabChanges = changes;
+        UI.tabDiverge = diverge;
         UI.tabTagSet = tagSet;
+    }
+
+    /**
+     * Previous and next walk the list the window was opened on, the way the
+     * stock Properties dialog walks its list. A page installed before this build
+     * has no such buttons, so they are built here: MediaMonkey keeps the page it
+     * loaded at start-up, and an install has to show the buttons without a
+     * restart.
+     */
+    function ensureStepButtons() {
+        if (typeof document === 'undefined') return;
+
+        var row = UI.summary && UI.summary.parentNode;
+        if (!row || !row.insertBefore) return;
+
+        if (!UI.btnPrevTrack) {
+            UI.btnPrevTrack = makeNode('div', 'button mbzButton mbzStep mbzHidden', 'btnPrevTrack', _('Previous'));
+            UI.btnPrevTrack.title = _('Select the previous track in the list.');
+            row.insertBefore(UI.btnPrevTrack, UI.summary);
+        }
+
+        if (!UI.btnNextTrack) {
+            UI.btnNextTrack = makeNode('div', 'button mbzButton mbzStep mbzHidden', 'btnNextTrack', _('Next'));
+            UI.btnNextTrack.title = _('Select the next track in the list.');
+            row.insertBefore(UI.btnNextTrack, UI.btnPrevTrack.nextSibling);
+        }
     }
 
     /**
@@ -1923,10 +2138,28 @@ function init(params) {
             UI.panelChanges = changes;
         }
 
-        // The field table lives in the second tab only: a page installed with
-        // the old card would otherwise show two tables, so the card goes.
+        // The field table lives in its own tab only: a page installed with the
+        // old card would otherwise show two tables, so the card goes.
         if (typeof document.querySelector === 'function') {
             removeNode(document.querySelector('[data-id="fieldsSection"]'));
+        }
+
+        // The strip is its own tab ("Tags vs. Library"): a page installed
+        // before that tab gets the panel built here around the strip it already
+        // has, so its rows are drawn in the same place without a reinstall.
+        ensureDivergePanel();
+
+        // The tag editor is gone (0.7.2): a page installed with that tab keeps
+        // its panel, so it is dropped here. The strip it held has already been
+        // moved into its own tab by `ensureDivergePanel()`.
+        if (typeof document.querySelector === 'function') {
+            var staleTags = document.querySelector('[data-id="panelTags"]')
+                || document.querySelector('[data-id="tagSection"]');
+
+            if (staleTags) {
+                removeNode(staleTags);
+                UI.panelTags = null;
+            }
         }
 
         if (!UI.fieldTable && UI.scrollColumn) {
@@ -2020,7 +2253,7 @@ function init(params) {
                 note.textContent = !state.release
                     ? _('No release loaded yet.')
                     : (supplied && !supplied[field.key]
-                        ? _('This release does not supply it.')
+                        ? _('not available')
                         : _('unchanged'));
                 row.appendChild(note);
             }
@@ -2071,14 +2304,12 @@ function init(params) {
     }
 
     /**
-     * Ticked fields and staged tag edits, counted the way Apply writes them:
-     * one field row writes on every track where it differs, and a tag edit is
-     * written to every selected track.
+     * Ticked fields, counted the way Apply writes them: one field row writes on
+     * every track where it differs.
      */
     function pendingWork() {
         var plan = state.plan;
         var keys = checkedKeys();
-        var edits = collectEdits();
         var fieldChanges = 0;
         var fieldTracks = 0;
 
@@ -2092,17 +2323,9 @@ function init(params) {
             fieldTracks++;
         });
 
-        var removals = 0;
-        edits.forEach(function (edit) {
-            if (!edit.add && !mbzTagText(edit.value)) removals++;
-        });
-
         return {
             fields: fieldChanges,
-            tracks: fieldTracks,
-            tags: edits.length,
-            tagTracks: edits.length && plan ? (plan.entries || []).length : 0,
-            removals: removals
+            tracks: fieldTracks
         };
     }
 
@@ -2117,7 +2340,7 @@ function init(params) {
 
         var work = pendingWork();
 
-        if (!work.fields && !work.tags) {
+        if (!work.fields) {
             // A saved set that offers nothing is a setting, not a mistake: say
             // where to turn a field back on instead of asking for a tick that
             // has nowhere to go.
@@ -2125,40 +2348,16 @@ function init(params) {
                 && ((state.plan.fields || []).length) && !offeredKeys().length;
 
             UI.pendingSummary.textContent = nothingOffered
-                ? _('No field is on in the add-on configuration \u2014 turn one on, or edit a tag.')
-                : _('Nothing to apply yet \u2014 tick a field or edit a tag.');
+                ? _('No field is on in the add-on configuration \u2014 turn one on.')
+                : _('Nothing to apply yet \u2014 tick a field.');
             UI.pendingSummary.removeAttribute('title');
             return;
         }
 
-        var parts = [];
+        var text = sprintf(_('Will write %s on %s'),
+            countLabel(work.fields, _('field change'), _('field changes')),
+            countLabel(work.tracks, _('track'), _('tracks')));
 
-        if (work.fields) {
-            parts.push(sprintf(_('Will write %s on %s'),
-                countLabel(work.fields, _('field change'), _('field changes')),
-                countLabel(work.tracks, _('track'), _('tracks'))));
-        }
-
-        if (work.tags) {
-            var tagText = countLabel(work.tags, _('tag edit'), _('tag edits'));
-
-            // Tag edits go to every selected track; say so when that is not
-            // already the track count the field changes used.
-            if (!work.fields || work.tagTracks !== work.tracks) {
-                tagText += ' ' + sprintf(_('on %s'),
-                    countLabel(work.tagTracks, _('track'), _('tracks')));
-            }
-
-            if (work.removals) {
-                tagText += ' ' + (work.removals === 1
-                    ? _('(1 removal)')
-                    : sprintf(_('(%d removals)'), work.removals));
-            }
-
-            parts.push(work.fields ? tagText : sprintf(_('Will write %s'), tagText));
-        }
-
-        var text = parts.join(' \u00b7 ');
         UI.pendingSummary.textContent = text;
         UI.pendingSummary.title = text;
     }
@@ -2206,7 +2405,7 @@ function init(params) {
                 entry.changed ? String(entry.changes)
                     : (entry.matched ? '' : sprintf(_('no match (disc %s, track %s)'),
                         entry.disc || '?', entry.number || '?')),
-                'mbzNowrap'));
+                entry.changed ? 'mbzNowrap' : 'mbzNowrap mbzNote'));
 
             UI.trackRows.appendChild(row);
         });
@@ -2299,24 +2498,6 @@ function init(params) {
         return rows;
     }
 
-    /** A stored ID tag can hold several IDs in one value; show one row per ID. */
-    function splitValue(title, value) {
-        if (!mbz || typeof mbz.extendedTagGuids !== 'function') return null;
-
-        var info = mbz.musicBrainzTagInfo(title);
-        if (!info || !info.entity) return null;
-
-        var parsed = mbz.extendedTagGuids(value);
-        if (parsed.invalid.length || parsed.ids.length < 2) return null;
-
-        return {
-            ids: parsed.ids,
-            separator: typeof mbz.extendedTagSeparator === 'function'
-                ? mbz.extendedTagSeparator(value)
-                : '; '
-        };
-    }
-
     function rowValue(row) {
         if (!row) return '';
 
@@ -2335,435 +2516,6 @@ function init(params) {
 
         if (row.input) return row.input.value;
         return row.pendingValue !== undefined ? row.pendingValue : row.originalValue;
-    }
-
-    /**
-     * What is written for a row. A value made only of valid IDs is stored in
-     * the shape the file already uses, so an ID3v2.3 multi-artist value keeps
-     * its '/'.
-     */
-    function valueForSave(row) {
-        var value = rowValue(row);
-        if (!row.info || !row.info.entity) return value;
-
-        var parsed = mbz.extendedTagGuids(value);
-        if (parsed.ids.length && !parsed.invalid.length) {
-            var separator = parsed.ids.length > 1 && typeof mbz.extendedTagSeparator === 'function'
-                ? mbz.extendedTagSeparator(row.originalValue)
-                : '; ';
-            return parsed.ids.join(separator);
-        }
-
-        return value;
-    }
-
-    function renderLinkCell(input, linkCell, info) {
-        if (!mbz || !linkCell || !input) return;
-
-        var isIdTag = !!(info && info.entity);
-        var parsed = isIdTag ? mbz.extendedTagGuids(input.value) : { ids: [], invalid: [] };
-        var invalid = parsed.invalid.length > 0;
-
-        if (input.classList) {
-            if (invalid) input.classList.add('mbzInvalid');
-            else input.classList.remove('mbzInvalid');
-        }
-
-        linkCell.textContent = '';
-
-        if (isIdTag) {
-            var many = parsed.ids.length > 1;
-
-            parsed.ids.forEach(function (guid, index) {
-                var url = mbz.musicBrainzUrl(info.entity, guid);
-                if (!url) return;
-
-                if (many && index > 0) linkCell.appendChild(document.createElement('br'));
-
-                var link = document.createElement('a');
-                link.href = '#';
-                link.className = 'hotlink mbzLinks';
-                link.setAttribute('data-url', url);
-                link.title = url;
-                link.textContent = many
-                    ? mbzTagShortGuid(guid) + ' \u2197'
-                    : mbzTagEntityLabel(info.entity) + ' \u2197';
-                linkCell.appendChild(link);
-            });
-        }
-
-        if (invalid && input.value.trim()) {
-            var warning = document.createElement('span');
-            warning.className = 'mbzWarning';
-            warning.textContent = _('Not a valid MusicBrainz ID');
-            warning.title = parsed.invalid.join(', ');
-            linkCell.appendChild(warning);
-        }
-    }
-
-    function renderTagRows() {
-        if (!UI.tagRows) return;
-
-        UI.tagRows.textContent = '';
-
-        state.rows.forEach(function (row, index) {
-            var sourceValue = row.pendingValue !== undefined ? row.pendingValue : row.originalValue;
-            var split = splitValue(row.title, sourceValue);
-            var partCount = split ? split.ids.length : 1;
-
-            row.parts = split ? [] : null;
-            row.partsSeparator = split ? split.separator : '';
-            row.input = null;
-            row.linkCell = null;
-
-            for (var part = 0; part < partCount; part++) {
-                var first = part === 0;
-                var tr = document.createElement('tr');
-                if (first && row.isNew) tr.className = 'mbzNew';
-
-                var nameCell = document.createElement('td');
-                nameCell.className = 'mbzNowrap';
-
-                if (first) {
-                    var title = document.createElement('div');
-                    title.textContent = row.title;
-                    nameCell.appendChild(title);
-
-                    var notes = [];
-                    if (row.isNew) notes.push(_('(not saved yet)'));
-                    if (!row.isNew && row.missingCount > 0) {
-                        notes.push(sprintf(_('on %d of %d tracks'), row.presentCount, row.trackCount));
-                    }
-
-                    if (notes.length) {
-                        var label = document.createElement('div');
-                        label.className = 'mbzLabel';
-                        label.textContent = notes.join(' ');
-                        nameCell.appendChild(label);
-                    }
-                }
-
-                tr.appendChild(nameCell);
-
-                var valueCell = document.createElement('td');
-                var input = document.createElement('input');
-                input.type = 'text';
-                input.className = 'mbzValue';
-                input.value = split
-                    ? split.ids[part]
-                    : String(sourceValue === undefined || sourceValue === null ? '' : sourceValue);
-                input.spellcheck = false;
-                input.autocomplete = 'off';
-                input.disabled = state.readOnly || state.busy;
-                input.setAttribute('data-row', String(index));
-                if (partCount > 1) input.setAttribute('data-part', String(part));
-                valueCell.appendChild(input);
-                tr.appendChild(valueCell);
-
-                var linkCell = document.createElement('td');
-                linkCell.className = 'mbzLinks';
-                renderLinkCell(input, linkCell, row.info);
-                tr.appendChild(linkCell);
-
-                if (split) row.parts.push({ input: input, linkCell: linkCell });
-
-                if (first) {
-                    row.input = input;
-                    row.linkCell = linkCell;
-                }
-
-                UI.tagRows.appendChild(tr);
-            }
-        });
-    }
-
-    function setTagSummary() {
-        if (!UI.tagSummary) return;
-
-        var count = state.rows.length;
-        var tracks = state.scope ? state.scope.songIds.length : 0;
-
-        if (!count) {
-            UI.tagSummary.textContent = '';
-            return;
-        }
-
-        if (tracks > 1) {
-            var text = count === 1
-                ? sprintf(_('1 MusicBrainz tag for all %d selected tracks.'), tracks)
-                : sprintf(_('%d MusicBrainz tags for all %d selected tracks.'), count, tracks);
-
-            var partial = 0;
-            state.rows.forEach(function (row) {
-                if (row.missingCount > 0) partial++;
-            });
-
-            if (partial) {
-                text += ' ' + (partial === 1
-                    ? _('1 of them is missing on some selected tracks.')
-                    : sprintf(_('%d of them are missing on some selected tracks.'), partial));
-            }
-
-            UI.tagSummary.textContent = text;
-            return;
-        }
-
-        UI.tagSummary.textContent = count === 1
-            ? _('1 MusicBrainz extended tag.')
-            : sprintf(_('%d MusicBrainz extended tags.'), count);
-    }
-
-    function emptyTagText() {
-        if (state.tagsUnreadable) {
-            return _('The extended tags of at least one selected track could not be read.');
-        }
-
-        if (state.scope && state.scope.tagOnly) {
-            return _('These files carry no MusicBrainz extended tags. Add one below to set it on every file.');
-        }
-
-        if (state.scope && state.scope.songIds.length > 1) {
-            return sprintf(_('No MusicBrainz extended tags are shared by all %d selected tracks. Add one below to set it on every selected track.'),
-                state.scope.songIds.length);
-        }
-
-        return _('This track has no MusicBrainz extended tags. Add one below. The release, release-group and artist IDs live on the album and artist rows, not in ExtendedTags.');
-    }
-
-    function renderTagTable() {
-        scheduleTableSync();
-
-        if (!UI.tagRows) return;
-
-        renderTagRows();
-        setTagSummary();
-
-        var empty = !state.rows.length;
-        show(UI.tagTable, !empty);
-        show(UI.tagEmpty, empty);
-        if (empty && UI.tagEmpty) UI.tagEmpty.textContent = emptyTagText();
-
-        renderSuggestions();
-        updatePending();
-    }
-
-    function hasTagChanges() {
-        for (var i = 0; i < state.rows.length; i++) {
-            var row = state.rows[i];
-            var value = rowValue(row);
-
-            if (row.isNew) {
-                if (mbzTagText(value)) return true;
-                continue;
-            }
-
-            if (value !== row.originalValue) return true;
-        }
-
-        return false;
-    }
-
-    function updateTagStatus() {
-        setTagStatus(hasTagChanges()
-            ? _('Tag changes are written when you press Apply.')
-            : '');
-        updatePending();
-    }
-
-    function collectEdits() {
-        var edits = [];
-
-        state.rows.forEach(function (row) {
-            if (!row.input) return;
-
-            var value = valueForSave(row);
-
-            if (row.isNew) {
-                // A cleared pending row is a cancelled add, not a deletion.
-                if (!mbzTagText(value)) return;
-                edits.push({ title: row.title, add: true, value: value });
-                return;
-            }
-
-            if (value === row.originalValue) return;
-            edits.push({ title: row.title, occurrence: row.occurrence, value: value });
-        });
-
-        return edits;
-    }
-
-    function tagPresent(title) {
-        if (!mbz) return false;
-
-        for (var i = 0; i < state.rows.length; i++) {
-            if (mbzApplyTagMatches(state.rows[i].title, title)) return true;
-        }
-
-        return false;
-    }
-
-    function mbzApplyTagMatches(name, wanted) {
-        if (apply && typeof apply.tagNameMatches === 'function') return apply.tagNameMatches(name, wanted);
-        return !!mbz && mbz.normalizeExtendedTagName(name) === mbz.normalizeExtendedTagName(wanted);
-    }
-
-    /* ---------------------------------------------------------------- *
-     * Suggestions from the library
-     * ---------------------------------------------------------------- */
-
-    function renderSuggestions() {
-        if (!UI.suggestBar) return;
-
-        UI.suggestBar.textContent = '';
-
-        var items = (state.suggestions || []).filter(function (item) {
-            return item && item.value && !tagPresent(item.title);
-        });
-
-        if (state.readOnly || !mbz || !items.length) {
-            show(UI.suggestBar, false);
-            return;
-        }
-
-        var label = document.createElement('label');
-        label.className = 'mbzLabel';
-        label.textContent = _('From the library:');
-        UI.suggestBar.appendChild(label);
-
-        items.forEach(function (item) {
-            var chip = document.createElement('div');
-            chip.className = 'button mbzChip';
-            chip.setAttribute('data-title', item.title);
-            chip.setAttribute('data-value', item.value);
-            if (state.busy) chip.classList.add('mbzDisabled');
-            chip.title = item.title + ' = ' + item.value;
-            chip.textContent = (item.info ? _(item.info.label) : item.title) + ' ' + mbzTagShortGuid(item.value);
-            UI.suggestBar.appendChild(chip);
-        });
-
-        show(UI.suggestBar, true);
-    }
-
-    function addTagRow(title, value) {
-        if (!mbz || state.readOnly || state.busy || !title || !value) return false;
-
-        var target = null;
-        state.rows.forEach(function (row) {
-            if (!target && mbzApplyTagMatches(row.title, title)) target = row;
-        });
-
-        // Several artists share one MusicBrainz tag name, so adding another one
-        // appends to that tag instead of creating a second entry with the same
-        // name. Existing IDs keep their order and the new one goes last.
-        if (target && mbzTagAppendsToExisting(title)) {
-            var current = rowValue(target);
-            var parsedCurrent = mbz.extendedTagGuids(current);
-            var parsedAdd = mbz.extendedTagGuids(value);
-            var raw = String(target.originalValue || '');
-            var separator = target.partsSeparator ||
-                (/[;,\/]/.test(raw) ? mbz.extendedTagSeparator(raw) : (state.fileSeparator || '; '));
-
-            var ids = parsedCurrent.ids.slice();
-            var added = 0;
-
-            parsedAdd.ids.forEach(function (id) {
-                if (ids.indexOf(id) < 0) {
-                    ids.push(id);
-                    added++;
-                }
-            });
-
-            if (!added && !parsedAdd.invalid.length) {
-                setTagStatus(_('That ID is already in the tag.'));
-                return false;
-            }
-
-            // Invalid text in either value is kept verbatim, so appending never
-            // silently drops a part of the tag.
-            target.pendingValue = (parsedCurrent.invalid.length || parsedAdd.invalid.length)
-                ? current + (current ? separator : '') + value
-                : ids.join(separator);
-
-            renderTagTable();
-            updateTagStatus();
-            renderDivergence();
-            return true;
-        }
-
-        // An existing entry may use another file-format spelling. Update that
-        // entry and keep its raw title instead of adding a duplicate alias.
-        if (target) {
-            if (rowValue(target) === value) {
-                setTagStatus(_('That tag and value are already listed.'));
-                return false;
-            }
-
-            target.pendingValue = value;
-            renderTagTable();
-            updateTagStatus();
-            renderDivergence();
-            return true;
-        }
-
-        state.rows.push({
-            title: title,
-            occurrence: 0,
-            originalValue: '',
-            pendingValue: value,
-            isNew: true,
-            trackCount: state.scope ? state.scope.songIds.length : 1,
-            presentCount: state.scope ? state.scope.songIds.length : 1,
-            missingCount: 0,
-            info: mbz.musicBrainzTagInfo(title),
-            input: null,
-            linkCell: null,
-            parts: null,
-            partsSeparator: ''
-        });
-
-        renderTagTable();
-        updateTagStatus();
-        renderDivergence();
-        return true;
-    }
-
-    function addPending() {
-        if (state.readOnly || state.busy || !mbz) return;
-
-        var title = mbzTagFieldValue(UI.addTag);
-        var value = mbzTagFieldValue(UI.addValue);
-
-        if (!title) {
-            setTagStatus(_('Choose a MusicBrainz tag to add.'));
-            return;
-        }
-
-        if (!value) {
-            setTagStatus(_('Enter a value for the tag you want to add.'));
-            return;
-        }
-
-        if (addTagRow(title, value)) mbzTagSetFieldValue(UI.addValue, '');
-    }
-
-    function populateAddChoices() {
-        if (!UI.addTag || !mbz || typeof mbz.musicBrainzTagChoices !== 'function') return;
-        if (state.addTagChoices || typeof newStringList !== 'function') return;
-
-        var control = mbzTagControl(UI.addTag);
-        if (!control) return;
-
-        var list = newStringList();
-        var first = '';
-
-        mbz.musicBrainzTagChoices().forEach(function (choice) {
-            if (!first) first = choice.name;
-            list.add(choice.name);
-        });
-
-        state.addTagChoices = true;
-        control.dataSource = list;
-        if (first) control.value = first;
     }
 
     /* ---------------------------------------------------------------- *
@@ -2996,52 +2748,151 @@ function init(params) {
         });
     }
 
+    /**
+     * The strip's tab: `panelDiverge` holds `divergeBar` and the line a library
+     * write reports on. A page installed before the tab existed keeps the strip
+     * in a card in **ID and changes**, so the panel is built here, the strip and
+     * its line are moved into it, and the card is dropped: one tab is one card,
+     * so the tab title is the heading. The host keeps the page it loaded at
+     * start-up, which is why this runs on every open.
+     */
+    function ensureDivergePanel() {
+        if (!UI.divergeBar) return null;
+
+        var panel = UI.panelDiverge || qid('panelDiverge');
+
+        if (!panel) {
+            panel = makeNode('div', 'mbzPanel mbzSection mbzHidden', 'panelDiverge');
+
+            if (UI.scrollColumn && UI.scrollColumn.insertBefore) {
+                // The strip is the third tab, so the panel goes after the field
+                // table's; a page with neither takes it at the end.
+                var after = (UI.panelTagSet && UI.panelTagSet.parentNode === UI.scrollColumn)
+                    ? UI.panelTagSet.nextSibling
+                    : null;
+
+                UI.scrollColumn.insertBefore(panel, after);
+            }
+        }
+
+        if (UI.divergeBar.parentNode !== panel) panel.appendChild(UI.divergeBar);
+
+        // The tab's own line for a library write. Built here as well as in the
+        // page: the host keeps the page it loaded at start-up, so a build newer
+        // than that page must not lose the ring or the sentence.
+        if (!UI.divergeStatus) {
+            var status = makeNode('div', 'flex row mbzDivergeStatus mbzHidden', 'divergeStatus');
+            var spinner = makeNode('div', 'mbzSpinner mbzHidden', 'divergeSpinner');
+            var text = makeNode('label', 'mbzNote', 'divergeStatusText');
+
+            status.appendChild(spinner);
+            status.appendChild(text);
+            panel.appendChild(status);
+
+            pinWorkingStyle(spinner);
+
+            UI.divergeStatus = status;
+            UI.divergeSpinner = spinner;
+            UI.divergeStatusText = text;
+        } else if (UI.divergeStatus.parentNode !== panel) {
+            panel.appendChild(UI.divergeStatus);
+        }
+
+        // A page that still draws the card around the strip loses it. It is
+        // looked up by attribute, because this build's page has no such id and
+        // the guard requires every qid() to name markup the page carries.
+        var card = typeof document.querySelector === 'function'
+            ? document.querySelector('[data-id="divergeCard"]')
+            : null;
+        if (card) removeNode(card);
+
+        UI.panelDiverge = panel;
+        return panel;
+    }
+
+    /**
+     * The tab's line: what the last library write is doing, or did, where the
+     * press was made. An artist's row can take seconds, so the ring turns while
+     * it runs and the strip's buttons wait — one library write at a time.
+     */
+    function syncDivergeStatus() {
+        if (!UI.divergeStatus) return;
+
+        if (UI.divergeStatusText) UI.divergeStatusText.textContent = state.libraryStatus || '';
+
+        show(UI.divergeStatus, !!state.libraryStatus);
+        show(UI.divergeSpinner, !!state.libraryBusy);
+
+        // Only this tab's ring: the header's may be turning for a lookup.
+        if (state.libraryBusy && UI.divergeSpinner) startSpin(UI.divergeSpinner);
+        else if (UI.divergeSpinner) stopSpin(UI.divergeSpinner);
+
+        var buttons = UI.divergeBar ? UI.divergeBar.querySelectorAll('.button') : [];
+
+        for (var i = 0; i < buttons.length; i++) {
+            buttons[i].classList.toggle('mbzDisabled', state.libraryBusy || state.busy);
+        }
+    }
+
+    function setLibraryStatus(text, busy) {
+        state.libraryStatus = text || '';
+        state.libraryBusy = !!busy;
+        syncDivergeStatus();
+    }
+
     function renderDivergence() {
         if (!UI.divergeBar) return;
 
         UI.divergeBar.textContent = '';
 
         var list = conflicts();
+
+        // A tab is on the strip whether or not it has rows, so it never hides
+        // itself: with nothing to reconcile it says which of the two reasons it
+        // is empty, and a write that resolved the last row still reports on the
+        // line under it.
         if (!list.length) {
-            show(UI.divergeBar, false);
+            var empty = document.createElement('label');
+            empty.className = 'mbzNote mbzDivergeText';
+            empty.textContent = state.tagsUnreadable
+                ? _('The tags could not be read, so there is nothing to compare with the library.')
+                : _('Nothing disagrees between the tags and the library.');
+            UI.divergeBar.appendChild(empty);
+
+            ensureDivergePanel();
+            pinHelperText(UI.divergeBar);
+            syncDivergeStatus();
             return;
         }
 
-        var head = document.createElement('label');
-        head.className = 'mbzLabel';
-        head.textContent = _('The library ID and the tag disagree:');
-        UI.divergeBar.appendChild(head);
-
+        // The tab title says what the rows are, so each row is the sentence and
+        // the write: the whole ID on its own line — an ID cut short cannot be
+        // checked against the field — and the button under it at the tab's left
+        // edge. Anything that cannot be done right there — a selection over
+        // several rows, the two releases' track counts — reads under the button
+        // rather than squeezing the sentence.
         list.forEach(function (conflict) {
             var item = document.createElement('div');
-            item.className = 'flex row mbzDivergeItem';
+            item.className = 'flex column mbzDivergeItem';
+
+            var row = document.createElement('div');
+            row.className = 'flex column mbzDivergeRow';
 
             var text = document.createElement('label');
             text.className = 'mbzDivergeText';
             text.textContent = sprintf(_('%s \u2014 library %s, tag %s'),
                 conflict.label,
-                conflict.nativeValue ? mbzTagShortGuid(conflict.nativeValue) : _('(empty)'),
-                mbzTagShortGuid(conflict.tagValue));
+                conflict.nativeValue || _('(empty)'),
+                conflict.tagValue);
             text.title = conflict.label + ': ' + (conflict.nativeValue || '(empty)') +
                 ' / ' + conflict.tagValue;
-            item.appendChild(text);
+            row.appendChild(text);
 
             var targetCount = (conflict.albumIds || []).length + (conflict.artistIds || []).length;
             var canWrite = targetCount === 1;
 
-            // Copying the library value into the tag needs no target, only a
-            // value to copy; writing the tag back needs exactly one row.
-            if (!state.readOnly && conflict.nativeValue) {
-                var useNative = document.createElement('div');
-                useNative.className = 'button';
-                if (state.busy) useNative.classList.add('mbzDisabled');
-                useNative.setAttribute('data-diverge', 'tag');
-                useNative.setAttribute('data-key', conflict.key);
-                useNative.textContent = _('Use library ID');
-                useNative.title = _('Put the library ID into the tag. Press Apply to save it.');
-                item.appendChild(useNative);
-            }
-
+            // The strip writes the tag's ID into the library and nothing else:
+            // the reverse direction belongs to Apply, which writes the release.
             if (!state.readOnly && canWrite) {
                 var useTag = document.createElement('div');
                 useTag.className = 'button';
@@ -3050,19 +2901,21 @@ function init(params) {
                 useTag.setAttribute('data-key', conflict.key);
                 useTag.textContent = _('Update library');
                 useTag.title = _('Write the ID stored in the tag into the album or artist row.');
-                item.appendChild(useTag);
+                row.appendChild(useTag);
             }
+
+            item.appendChild(row);
 
             if (!state.readOnly && targetCount > 1) {
                 var note = document.createElement('label');
-                note.className = 'mbzLabel';
+                note.className = 'mbzHelp';
                 note.textContent = _('Select tracks from one album or artist to update the library.');
                 item.appendChild(note);
             }
 
             if (conflict.key === 'release') {
                 var countLabel = document.createElement('label');
-                countLabel.className = 'mbzLabel';
+                countLabel.className = 'mbzHelp';
                 countLabel.setAttribute('data-release-count', conflict.key);
                 countLabel.style.display = 'none';
                 conflict.countLabel = countLabel;
@@ -3072,7 +2925,8 @@ function init(params) {
             UI.divergeBar.appendChild(item);
         });
 
-        show(UI.divergeBar, true);
+        ensureDivergePanel();
+        syncDivergeStatus();
         loadReleaseCounts(list);
     }
 
@@ -3084,7 +2938,7 @@ function init(params) {
         if (event.preventDefault) event.preventDefault();
         if (event.stopPropagation) event.stopPropagation();
 
-        if (state.readOnly || state.busy || !mbz) return;
+        if (state.readOnly || state.busy || state.libraryBusy || !mbz) return;
 
         var action = node.getAttribute('data-diverge');
         var key = node.getAttribute('data-key');
@@ -3096,84 +2950,22 @@ function init(params) {
 
         if (!conflict) return;
 
-        if (action === 'tag') useNativeId(conflict);
-        else confirmLibraryUpdate(conflict);
-    }
+        if (action !== 'library') return;
 
-    /** Library -> tag: fill the row in, so Apply writes it. */
-    function useNativeId(conflict) {
-        var row = conflict && conflict.row;
-        if (!row || !row.input) return;
-
-        row.input.value = conflict.nativeValue;
-        row.pendingValue = conflict.nativeValue;
-
-        renderLinkCell(row.input, row.linkCell, row.info);
-        updateTagStatus();
-        renderDivergence();
-    }
-
-    /** Tag -> library: an UPDATE on the album or artist row, never on a track. */
-    function confirmLibraryUpdate(conflict) {
-        if (!mbz || !conflict) return;
-
-        var isArtist = (conflict.artistIds || []).length > 0;
-        var targetId = isArtist ? conflict.artistIds[0] : (conflict.albumIds || [])[0];
-
-        if (!(targetId > 0)) {
-            setTagStatus(isArtist
-                ? _('This track has no artist row in the library to update.')
-                : _('This track has no album in the library to update.'));
-            return;
-        }
-
-        // Filling an empty library field overwrites nothing, so it does not
-        // need the confirmation the replace case uses.
-        if (!conflict.nativeValue) {
-            writeLibrary(conflict);
-            return;
-        }
-
-        var countPromise = isArtist
-            ? mbz.countArtistTracksAsync(targetId)
-            : mbz.countAlbumTracksAsync(targetId);
-
-        window.localPromise(countPromise).then(function (count) {
-            if (window._cleanUpCalled) return;
-
-            var scope = isArtist
-                ? sprintf(_('artist "%s" (%s)'), conflict.artistName || ('#' + targetId), trackCountText(count))
-                : sprintf(_('album "%s" (%s)'), conflict.albumName || ('#' + targetId), trackCountText(count));
-
-            var message = sprintf(_('Write the tag\'s %s into the library?'), conflict.label)
-                + '<br><br>' + sprintf(_('%s will be set to <b>%s</b> for your whole %s.'),
-                    conflict.label, conflict.tagValue, scope)
-                + '<br>' + _('The tag keeps its value. MediaMonkey\'s own MusicBrainz lookup can overwrite this library value the next time it re-matches.');
-
-            if (typeof messageDlg !== 'function') return;
-
-            messageDlg(message, 'Confirmation', ['btnYes', 'btnNo'],
-                { defaultButton: 'btnNo', title: _('Loves MBz') },
-                function (result) {
-                    if (!result || result.btnID !== 'btnYes' || window._cleanUpCalled) return;
-                    writeLibrary(conflict);
-                });
-        }, function (error) {
-            if (window._cleanUpCalled) return;
-            setTagStatus(sprintf(
-                _('Could not check how many tracks the library change covers: %s'),
-                mbzTagErrorText(error)));
-        });
-    }
-
-    function trackCountText(count) {
-        return count === 1 ? _('1 track') : sprintf(_('%d tracks'), count);
+        // One click, no prompt: the ID came from the release the window read, so
+        // pressing the button is the confirmation. The write is one library
+        // column and the line in the card reports it.
+        writeLibrary(conflict);
     }
 
     function writeLibrary(conflict) {
-        setTagStatus(_('Updating the library...'));
-
         var isArtist = (conflict.artistIds || []).length > 0;
+
+        // The sentence and the ring belong in the card the press was made in:
+        // an artist's row is written one at a time and can take seconds, and
+        // the line under the album ID field is far away from the press.
+        setLibraryStatus(_('Updating the library...'), true);
+
         var work = isArtist
             ? mbz.setArtistGuidAsync(conflict.artistIds[0], conflict.tagValue)
             : mbz.setAlbumGuidAsync((conflict.albumIds || [])[0], conflict.column, conflict.tagValue);
@@ -3199,12 +2991,13 @@ function init(params) {
                 else state.groupNative.releaseGroupIds = [conflict.tagValue];
             }
 
-            setTagStatus(sprintf(_('The library %s is now %s.'), conflict.label, conflict.tagValue));
+            setLibraryStatus(sprintf(_('The library %s is now %s.'), conflict.label, conflict.tagValue), false);
             renderDivergence();
             renderLinks();
         }, function (error) {
             if (window._cleanUpCalled) return;
-            setTagStatus(sprintf(_('Could not update the library: %s'), mbzTagErrorText(error)));
+            setLibraryStatus(sprintf(_('Could not update the library: %s'), mbzTagErrorText(error)), false);
+            renderDivergence();
         });
     }
 
@@ -3212,35 +3005,7 @@ function init(params) {
      * Table events
      * ---------------------------------------------------------------- */
 
-    function onTagInput(event) {
-        if (state.busy) return;
-
-        var input = event && event.target;
-        if (!input || input.tagName !== 'INPUT' || !input.classList ||
-            !input.classList.contains('mbzValue')) return;
-
-        var index = parseInt(input.getAttribute('data-row'), 10);
-        var row = state.rows[index];
-        if (!row) return;
-
-        var part = parseInt(input.getAttribute('data-part'), 10);
-
-        if (row.parts && part >= 0 && row.parts[part]) {
-            row.parts[part].value = input.value;
-            row.pendingValue = rowValue(row);
-            renderLinkCell(input, row.parts[part].linkCell, row.info);
-            updateTagStatus();
-            renderDivergence();
-            return;
-        }
-
-        row.pendingValue = input.value;
-        renderLinkCell(input, row.linkCell, row.info);
-        updateTagStatus();
-        renderDivergence();
-    }
-
-    /** Tag rows and the links row both carry a `data-url`; one handler serves both. */
+    /** A link in the window keeps its URL in `data-url`; one handler opens it. */
     function onLinkClick(event) {
         var node = event && event.target;
         while (node && !(node.getAttribute && node.getAttribute('data-url'))) node = node.parentNode;
@@ -3257,28 +3022,6 @@ function init(params) {
         } else {
             window.open(url, '_blank');
         }
-    }
-
-    function onSuggestClick(event) {
-        var node = event && event.target;
-        while (node && !(node.getAttribute && node.getAttribute('data-title'))) node = node.parentNode;
-        if (!node) return;
-
-        var title = node.getAttribute('data-title');
-        var value = node.getAttribute('data-value');
-        if (!title || !value) return;
-
-        if (event.preventDefault) event.preventDefault();
-        if (event.stopPropagation) event.stopPropagation();
-
-        addTagRow(title, value);
-    }
-
-    function onAddKey(event) {
-        if (!event || (event.key !== 'Enter' && event.keyCode !== 13)) return;
-        if (event.preventDefault) event.preventDefault();
-        if (event.stopPropagation) event.stopPropagation();
-        addPending();
     }
 
     /* ---------------------------------------------------------------- *
@@ -3412,6 +3155,38 @@ function init(params) {
         return { skipped: true, reason: 'error' };
     }
 
+    /**
+     * The release ID the selected tracks' own MUSICBRAINZ_ALBUMID tag carries,
+     * or ''. `Albums.MBGID` is the lookup key, but a row MediaMonkey was never
+     * given an ID for is no reason to refuse the lookup: the tag names the same
+     * release. These are the tags the window already read for the strip, so the
+     * fallback costs no extra query. The first selected track of the scope's
+     * own album is asked, because that is the album the window is looking at.
+     * Nothing is written here; Save ID and Update library are still the only
+     * ways onto the album row.
+     */
+    function taggedAlbumReleaseId(scope) {
+        if (!mbz || !scope || !state.tagsById ||
+            typeof mbz.parseExtendedTags !== 'function') return '';
+
+        var tracks = scope.tracks || [];
+
+        for (var i = 0; i < tracks.length; i++) {
+            var track = tracks[i];
+            if (parseInt(track && track.idalbum, 10) !== scope.albumId) continue;
+
+            var songId = parseInt(track && track.id, 10);
+            if (!(songId > 0)) continue;
+
+            var tags = mbz.parseExtendedTags(state.tagsById.get(songId) || '');
+            if (!Array.isArray(tags)) return '';
+
+            return tagTextFrom(tags, 'MUSICBRAINZ_ALBUMID');
+        }
+
+        return '';
+    }
+
     function loadReleaseAsync(scope) {
         if (!fetch) return Promise.resolve({ skipped: true, reason: 'no-album' });
 
@@ -3443,7 +3218,9 @@ function init(params) {
             });
         }
 
-        return window.localPromise(fetch.previewAsync(scope.albumId)).then(function (result) {
+        var tagged = taggedAlbumReleaseId(scope);
+
+        return window.localPromise(fetch.previewAsync(scope.albumId, tagged)).then(function (result) {
             return result;
         }, reportReleaseError);
     }
@@ -3496,22 +3273,11 @@ function init(params) {
         });
     }
 
-    function loadSuggestionsAsync(scope) {
+    function loadLibraryIdsAsync(scope) {
         if (!mbz || typeof mbz.lookupTracksAsync !== 'function') return Promise.resolve();
 
         return window.localPromise(mbz.lookupTracksAsync(scope.songIds)).then(function (map) {
             if (window._cleanUpCalled) return;
-
-            state.lookup = map;
-
-            var natives = scope.songIds.map(function (id) { return map.get(id); });
-            state.suggestions = mbz.suggestNativeExtendedTags(natives).map(function (item) {
-                return {
-                    title: item.title,
-                    value: item.value,
-                    info: mbz.musicBrainzTagInfo(item.title)
-                };
-            });
 
             if (scope.songIds.length > 1) {
                 state.natives = null;
@@ -3528,28 +3294,23 @@ function init(params) {
                 state.groupNative = null;
             }
 
-            renderSuggestions();
             renderDivergence();
             renderLinks();
         }, function () {
             if (window._cleanUpCalled) return;
-            state.suggestions = [];
             state.natives = null;
-            renderSuggestions();
             renderDivergence();
             renderLinks();
         });
     }
 
-    /** Library rows for the selection, then the suggestions and the strip. */
+    /** Library rows for the selection, then the strip that compares them. */
     function loadLibraryContextAsync(scope) {
         // Outside the library there are no album, artist or song rows to read:
-        // nothing to suggest, and nothing for the strip to reconcile.
+        // nothing for the strip to reconcile.
         if (scope && scope.tagOnly) {
-            state.suggestions = [];
             state.natives = null;
             state.groupNative = null;
-            renderSuggestions();
             renderDivergence();
             renderLinks();
             return Promise.resolve();
@@ -3575,7 +3336,7 @@ function init(params) {
 
         return artists.then(function () {
             if (window._cleanUpCalled) return;
-            return loadSuggestionsAsync(scope);
+            return loadLibraryIdsAsync(scope);
         }, function () {
             // reading artist rows is best effort
         });
@@ -3617,7 +3378,6 @@ function init(params) {
         updatePending();
         refreshApply();
         setStatus('');
-        setTagStatus('');
 
         // Outside the library the release ID field and the search link are the
         // only way in, so they appear before the files' tags are read: a slow
@@ -3627,7 +3387,6 @@ function init(params) {
         return trackWork(loadTagRowsAsync(scope).then(function () {
             if (window._cleanUpCalled) return null;
 
-            renderTagTable();
             return Promise.all([loadReleaseAsync(scope), loadAlbumCountAsync(scope)]);
         }).then(function (values) {
             if (window._cleanUpCalled || !values) return null;
@@ -3652,6 +3411,203 @@ function init(params) {
             syncAlbumIdInput();
             return loadLibraryContextAsync(scope);
         }));
+    }
+
+    /* ---------------------------------------------------------------- *
+     * One track at a time: previous and next in the list
+     * ---------------------------------------------------------------- */
+
+    /**
+     * The list the selected track is in, as the main window holds it.
+     *
+     * These are the buttons the stock Properties dialog has, and it walks this
+     * same list: its `allTracks` parameter comes from `uitools.getTracklist()`,
+     * and Previous and Next move the selection in it. A dialog runs in its own
+     * window, whose `uitools` knows only this page's DOM, so the list is asked
+     * of the main window, the way the host's own dialogs reach it.
+     */
+    function mainTracklist() {
+        var main = null;
+
+        try {
+            if (typeof app === 'undefined' || !app.dialogs ||
+                typeof app.dialogs.getMainWindow !== 'function') {
+                return null;
+            }
+            main = app.dialogs.getMainWindow();
+        } catch (e) {
+            return null;
+        }
+
+        if (!main || typeof main.getValue !== 'function') return null;
+
+        var getter = null;
+
+        try {
+            var api = main.getValue('uitools');
+            if (api && typeof api.getTracklist === 'function') getter = api.getTracklist;
+        } catch (e) {
+            getter = null;
+        }
+
+        if (!getter) {
+            try {
+                var global = main.getValue('getTracklist');
+                if (typeof global === 'function') getter = global;
+            } catch (e) {
+                getter = null;
+            }
+        }
+
+        if (typeof getter !== 'function') return null;
+
+        try {
+            return getter() || null;
+        } catch (e) {
+            return null;
+        }
+    }
+
+    /**
+     * The selected track's place in a list: the list's own focus, or the row
+     * that holds the track itself when the view has no focused row.
+     */
+    function listIndexOf(list, track) {
+        if (!list) return -1;
+
+        var index = parseInt(list.focusedIndex, 10);
+        if (index >= 0) return index;
+
+        if (typeof list.indexOf === 'function') {
+            try {
+                var found = list.indexOf(track);
+                if (typeof found === 'number' && found >= 0) return found;
+            } catch (e) {
+                // a list without identity lookup falls through
+            }
+        }
+
+        return -1;
+    }
+
+    /**
+     * The buttons are on screen when there is one library track to walk from, a
+     * list holding it, and no write running; one of them dims at that end of
+     * the list.
+     */
+    function updateStepButtons() {
+        if (!UI.btnPrevTrack || !UI.btnNextTrack) return;
+
+        var scope = state.scope;
+        var single = !!scope && !scope.tagOnly && scope.songIds.length === 1;
+        var list = single ? mainTracklist() : null;
+        var index = list ? listIndexOf(list, (scope.tracks || [])[0]) : -1;
+        var count = list ? (parseInt(list.count, 10) || 0) : 0;
+        var visible = !!list && index !== -1;
+
+        show(UI.btnPrevTrack, visible);
+        show(UI.btnNextTrack, visible);
+
+        UI.btnPrevTrack.classList.toggle('mbzDisabled', !visible || state.busy || index <= 0);
+        UI.btnNextTrack.classList.toggle('mbzDisabled', !visible || state.busy || index >= count - 1);
+    }
+
+    /**
+     * Selects the previous (-1) or next (+1) row of the list the track is in,
+     * the way the stock Properties dialog does it: the selection is moved in the
+     * list itself, so the library view highlights the neighbour.
+     *
+     * Now Playing hands out a temporary copy of its list; the parent link is the
+     * list that owns the selection, so that is the one moved.
+     *
+     * @returns {Promise<Object|null>} the track now selected, or null at an end
+     */
+    async function selectAdjacentAsync(delta) {
+        var list = mainTracklist();
+        if (!list) return null;
+
+        if (typeof list.whenLoaded === 'function') {
+            try {
+                await list.whenLoaded();
+            } catch (e) {
+                // keep the list we were given
+            }
+        }
+
+        var index = listIndexOf(list, state.scope && (state.scope.tracks || [])[0]);
+        if (index < 0) return null;
+
+        var target = index + delta;
+        var count = parseInt(list.count, 10) || 0;
+        if (target < 0 || (count > 0 && target >= count)) return null;
+
+        var track = null;
+        if (typeof list.getValue === 'function') {
+            var read = function () { track = list.getValue(target) || null; };
+            if (typeof list.locked === 'function') list.locked(read);
+            else read();
+        }
+
+        if (!track) return null;
+
+        var owner = list;
+        if (typeof list.getParentListLink === 'function') {
+            try {
+                var link = list.getParentListLink();
+                var parent = link && typeof link.get === 'function' ? link.get() : null;
+                if (parent) owner = parent;
+            } catch (e) {
+                owner = list;
+            }
+        }
+
+        var ownerIndex = owner === list ? target : listIndexOf(owner, track);
+        if (ownerIndex < 0) ownerIndex = target;
+
+        if (typeof owner.modifyAsync === 'function') {
+            await Promise.resolve(owner.modifyAsync(function () {
+                owner.focusedIndex = ownerIndex;
+                if (typeof owner.clearSelection === 'function') owner.clearSelection();
+                if (typeof owner.setSelected === 'function') owner.setSelected(ownerIndex, true);
+            }));
+        }
+
+        return track;
+    }
+
+    /**
+     * Steps to the neighbour in the list and reloads the window around it.
+     * Nothing is written: the new track gets its own comparison, and its own
+     * ticks, exactly as if the window had been opened on it.
+     */
+    function stepTrack(delta) {
+        if (state.busy || !apply) return;
+
+        var work = window.localPromise(selectAdjacentAsync(delta)).then(function (track) {
+            if (!track || window._cleanUpCalled) return null;
+
+            return window.localPromise(apply.resolveTagScope([track])).then(function (scope) {
+                if (!scope || window._cleanUpCalled) return null;
+
+                state.scope = scope;
+                updateStepButtons();
+
+                return reloadAsync();
+            });
+        });
+
+        trackWork(handledInWindow(work, function (error) {
+            if (window._cleanUpCalled) return;
+            setNote(sprintf(_('Could not move to the adjacent track: %s'), mbzTagErrorText(error)));
+        }));
+    }
+
+    function previousTrack() {
+        stepTrack(-1);
+    }
+
+    function nextTrack() {
+        stepTrack(1);
     }
 
     /* ---------------------------------------------------------------- *
@@ -3730,23 +3686,9 @@ function init(params) {
 
         if (UI.btnSaveAlbumId) UI.btnSaveAlbumId.classList.toggle('mbzDisabled', state.busy);
         if (UI.btnRetry) UI.btnRetry.classList.toggle('mbzDisabled', state.busy || state.readOnly);
-        if (UI.addButton) {
-            UI.addButton.classList.toggle('mbzDisabled', state.busy || state.readOnly);
-        }
 
-        var addTag = mbzTagControl(UI.addTag);
-        var addValue = mbzTagControl(UI.addValue);
         var albumId = mbzTagControl(UI.albumIdValue);
-
-        if (addTag) addTag.disabled = state.busy || state.readOnly;
-        if (addValue) addValue.disabled = state.busy || state.readOnly;
         if (albumId) albumId.disabled = state.busy;
-
-        var values = UI.tagRows ? UI.tagRows.querySelectorAll('input.mbzValue') : [];
-
-        for (var i = 0; i < values.length; i++) {
-            values[i].disabled = state.busy || state.readOnly;
-        }
 
         var boxes = UI.fieldRows ? UI.fieldRows.querySelectorAll('[data-key]') : [];
 
@@ -3754,12 +3696,6 @@ function init(params) {
             if (boxes[b].controlClass) {
                 boxes[b].controlClass.disabled = state.busy || state.readOnly;
             }
-        }
-
-        var chips = UI.suggestBar ? UI.suggestBar.querySelectorAll('.mbzChip') : [];
-
-        for (var c = 0; c < chips.length; c++) {
-            chips[c].classList.toggle('mbzDisabled', state.busy);
         }
 
         var buttons = UI.divergeBar ? UI.divergeBar.querySelectorAll('.button') : [];
@@ -3777,6 +3713,7 @@ function init(params) {
         }
 
         refreshApply();
+        updateStepButtons();
     }
 
     function applyNow() {
@@ -3822,10 +3759,9 @@ function init(params) {
         if (state.readOnly || state.busy || !state.plan || !apply) return;
 
         var keys = checkedKeys();
-        var edits = collectEdits();
 
-        if (!keys.length && !edits.length) {
-            setStatus(_('Tick a field or change a tag to apply.'));
+        if (!keys.length) {
+            setStatus(_('Tick a field to apply.'));
             return;
         }
 
@@ -3834,7 +3770,7 @@ function init(params) {
         setBusy(true);
         setStatus(_('Writing...'));
 
-        var work = window.localPromise(apply.applySelectionAsync(plan, keys, edits, function (index, total) {
+        var work = window.localPromise(apply.applySelectionAsync(plan, keys, [], function (index, total) {
             if (window._cleanUpCalled) return;
 
             setStatus(sprintf(_('Writing %d of %d...'), Math.min(index + 1, total), total));
@@ -3884,16 +3820,7 @@ function init(params) {
 
         show(UI.btnApply, !state.readOnly);
         show(UI.btnApplyClose, !state.readOnly);
-        show(UI.addBar, !state.readOnly);
         refreshApply();
-        if (UI.addButton) UI.addButton.classList.toggle('mbzDisabled', state.readOnly);
-
-        var addTag = mbzTagControl(UI.addTag);
-        var addValue = mbzTagControl(UI.addValue);
-        if (addTag) addTag.disabled = state.readOnly;
-        if (addValue) addValue.disabled = state.readOnly;
-
-        populateAddChoices();
         pinFieldLayout();
 
         if (!apply || !mbz) {
@@ -3910,8 +3837,6 @@ function init(params) {
                 setSummary(_('No library tracks are selected.'));
                 return null;
             }
-
-            state.fileSeparator = mbzTagSeparatorForFile(tracks[0].path);
 
             return window.localPromise(apply.resolveTagScope(tracks)).then(function (scope) {
                 if (window._cleanUpCalled) return null;
@@ -3942,6 +3867,10 @@ function init(params) {
                 setSummary(scope.tagOnly
                     ? _('Reading the files\' tags...')
                     : _('Reading the release from MusicBrainz...'));
+
+                // Previous and Next walk the list the track was selected in,
+                // so the buttons are there as soon as the comparison is.
+                updateStepButtons();
                 return reloadAsync();
             });
         })).catch(function (error) {
@@ -3959,8 +3888,11 @@ function init(params) {
     if (UI.btnRetry) UI.btnRetry.title = _('Look the release up again without closing the window.');
 
     ensureGroupCard();
+    ensureStepButtons();
     ensureTabs();
+    ensureFooterOrder();
     pinCardSpacing();
+    pinPanelPadding();
     italicizeInfo();
     resetView();
 
@@ -3972,14 +3904,11 @@ function init(params) {
     if (UI.btnSaveAlbumId) window.localListen(UI.btnSaveAlbumId, 'click', saveAlbumId);
     if (UI.albumIdValue) window.localListen(UI.albumIdValue, 'keydown', onAlbumIdKey);
     if (UI.linksBar) window.localListen(UI.linksBar, 'click', onLinkClick);
-    if (UI.tagRows) window.localListen(UI.tagRows, 'input', onTagInput);
-    if (UI.tagRows) window.localListen(UI.tagRows, 'click', onLinkClick);
-    if (UI.suggestBar) window.localListen(UI.suggestBar, 'click', onSuggestClick);
     if (UI.divergeBar) window.localListen(UI.divergeBar, 'click', onDivergeClick);
-    if (UI.addButton) window.localListen(UI.addButton, 'click', addPending);
-    if (UI.addValue) window.localListen(UI.addValue, 'keydown', onAddKey);
     if (UI.btnApply) window.localListen(UI.btnApply, 'click', applyNow);
     if (UI.btnApplyClose) window.localListen(UI.btnApplyClose, 'click', applyAndClose);
+    if (UI.btnPrevTrack) window.localListen(UI.btnPrevTrack, 'click', previousTrack);
+    if (UI.btnNextTrack) window.localListen(UI.btnNextTrack, 'click', nextTrack);
 
     start();
 }

@@ -591,15 +591,24 @@
     /**
      * Everything the preview needs for one album.
      *
+     * `Albums.MBGID` is the lookup key. When the row has none, the caller may
+     * hand in the release ID the selected tracks' own tags carry: it names the
+     * same release, and a library row MediaMonkey was never given an ID for is
+     * no reason to refuse the lookup. Nothing is written either way — Save ID
+     * is still what puts the ID on the album — and the album row always wins
+     * when it has one.
+     *
      * @param {number} albumId
-     * @returns {Promise<{albumId: number, releaseId: string, skipped: boolean,
-     *   reason: string, release: object|null}>}
+     * @param {string} [tagReleaseId] the selection's MUSICBRAINZ_ALBUMID
+     * @returns {Promise<{albumId: number, releaseId: string, fromTag: boolean,
+     *   skipped: boolean, reason: string, release: object|null}>}
      */
-    async function previewAsync(albumId) {
+    async function previewAsync(albumId, tagReleaseId) {
         var id = parseInt(albumId, 10);
         var result = {
             albumId: id > 0 ? id : 0,
             releaseId: '',
+            fromTag: false,
             skipped: false,
             reason: '',
             release: null
@@ -612,6 +621,11 @@
         }
 
         result.releaseId = await releaseIdForAlbumAsync(result.albumId);
+
+        if (!result.releaseId) {
+            result.releaseId = normalizeReleaseId(tagReleaseId);
+            result.fromTag = !!result.releaseId;
+        }
 
         if (!result.releaseId) {
             // No ID, no request: the add-on never searches by title or artist.

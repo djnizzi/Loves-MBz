@@ -142,5 +142,18 @@ pick and anything added later.
   `applySelectionAsync`. The window's **Album release ID** field, the
   divergence strip's **Update library** and the **MusicBrainz IDs…** dialog all
   call `mbzMbgid.setAlbumGuidAsync` / `setArtistGuidAsync` directly. **Save ID**
-  writes straight away; **Update library** and the IDs dialog keep their own
-  confirmation. The field is a lookup key: write it, then reload.
+  and **Update library** write straight away: the ID has already been picked out
+  of the release group or read from the release, so the press is the
+  confirmation. The **MusicBrainz IDs…** dialog keeps its own confirmation
+  because it writes rows the user never looked at. The field is a lookup key:
+  write it, then reload. **Update library** reports in the **Tags vs. Library**
+  tab, with the busy ring beside the sentence: an artist's row can take seconds,
+  and the line under the album release ID field belongs to **Save ID**.
+- Host events are heard on the **container element**, never on the control
+  object. `app.listen(tabsControl, 'selected', …)` is unlistened by way of the
+  control's own `removeEventListener`, which unlistens its container for a
+  function the container never heard: MediaMonkey then reports **listen was not
+  called on this object** when the window is torn down. Register it with
+  `window.localListen` on `UI.tabsHost`, once per page — MediaMonkey keeps the
+  dialog page between opens, so `buildHostTabs()` adopts an existing `tabsHost`
+  instead of adding a second `Tabs` control to the same page.

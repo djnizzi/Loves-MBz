@@ -27,18 +27,23 @@ button in MediaMonkey's toolbar. It works on one album at a time.
 - **You choose what gets written.** Every field starts ticked, and beside
   **Apply** the footer counts exactly what that click will do — for example
   `Will write 9 field changes on 5 tracks · 2 tag edits`. Untick a field to
-  keep your value. **Apply** is the primary button, so Enter presses it;
-  **Apply and close** does the same write and then closes the window, unless a
-  track failed — a failure is a report to read, so the window stays open.
-- **Two tabs, and one table of fields.** **ID and changes** holds the release
-  group with its release ID, the release, the selected tracks and the
-  MusicBrainz tags editor. **Fields to write** is the one field table: the
-  fields you left on in the add-on's configuration, each with the column or
-  Picard tag name it is written as, your library's value, the release's, and
-  how many tracks it would change. Every field that differs is ticked; a field
-  whose value already matches has no tick, because there is nothing to write.
-  Unticking a field skips it for this Apply only — the configuration is what
-  keeps a field out of every window.
+  keep your value. **Apply** and **Apply and close** are both primary buttons:
+  the skin's own highlight, at the size of any other button. **Apply and close**
+  does the same write and then closes the window, unless a track failed — a
+  failure is a report to read, so the window stays open.
+- **Three tabs, and one table of fields.** **ID and changes** holds the release
+  group with its release ID, the release, and the selected tracks. **Fields to
+  write** is the one field table: the fields you left on in the add-on's
+  configuration, each with the column or Picard tag name it is written as,
+  your library's value, the release's, and how many tracks it would change.
+  Every field that differs is ticked; a field whose value already matches has
+  no tick, because there is nothing to write. Unticking a field skips it for
+  this Apply only — the configuration is what keeps a field out of every
+  window. **Tags vs. Library** is the strip that compares the album's own IDs
+  with the files' tags. There is no tag editor: every MusicBrainz
+  tag the window offers comes from the release it read, so Apply is the only
+  thing that writes a tag. Each tab is one box with a title, not a card inside
+  a card.
 - **The same set from the add-on's own settings.** **Tools → Addons → Loves
   MBz → Configure** opens the field list on a page of its own, saved with OK.
   It is the only place the field set is saved: the window's **Fields to
@@ -58,6 +63,13 @@ button in MediaMonkey's toolbar. It works on one album at a time.
   **Retry** button reads it again. A loaded release brings the first tab
   forward. Nothing is written to the album by picking: **Save ID** is still
   what changes the album's release ID.
+- **Previous and next walk the album.** With one track selected, the header
+  carries **Previous** and **Next**, like Track Properties: they open the
+  neighbouring track of the same album in the same window, with its own
+  comparison and its own ticks. They write nothing — Apply still decides — and
+  a step is a load, so the release already fetched is reused. The buttons are
+  there only for a single selected library track, and gone at either end of the
+  album.
 - **Tracks are matched by disc and track number, never by title.** A library
   track with no counterpart in the release is skipped and counted, so a partial
   match cannot put the wrong title on a track.
@@ -65,10 +77,13 @@ button in MediaMonkey's toolbar. It works on one album at a time.
   never written by a fill; only the **Save ID** field touches the library, and
   only when you press it. Correct a wrong release ID there and the window
   reloads around the new release.
-- **The selection's MusicBrainz extended tags live in the same window** — list,
-  edit, add and remove them, with links to the matching MusicBrainz pages, no
-  Track Properties in the way, and a strip that reconciles a tag that
-  disagrees with the library ID.
+- **The library's IDs and the files' tags are reconciled in the window.** When
+  the album's release ID, release-group ID or artist ID differs from the tag the
+  files carry, the **Tags vs. Library** tab shows both and offers **Update
+  library**: one press writes the tag's ID onto the album or
+  artist row, with no question asked — the ID is the one you just chose or the
+  window just read. The tag itself is never written by that button; Apply writes
+  the release's tags.
 - **Honest when it cannot help.** An album with no release ID gets a **Search
   MusicBrainz** button instead of a guess: there is no search by artist or
   album name, no AcoustID and no disc-ID lookup, so the add-on cannot pick the
@@ -100,8 +115,8 @@ album or artist behind the selected track. Right-click a track — or use
 **Edit → Tag Tools** — and pick **MusicBrainz links** to open its release,
 release group or artist page on musicbrainz.org.
 
-Current version: **0.6.2**. A test build names its channel (for
-example `0.6.2-rc1`) in the window footer and in the package.
+Current version: **0.7.2**. A test build names its channel (for
+example `0.7.2-rc1`) in the window footer and in the package.
 
 ---
 

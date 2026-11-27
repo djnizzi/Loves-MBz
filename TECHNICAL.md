@@ -78,7 +78,10 @@ status is not repeated there; the release block above already names it.
 MediaMonkey often matches the group's best-known release; **use this** loads
 another pressing in place
 and the release block, the field comparison, the track table and **Apply** all
-follow it. Picking writes nothing: the album's `Albums.MBGID` still changes only
+follow it. A group longer than five releases lists the first five and then a
+**Show all N releases** link, because a group can run to dozens of rows and the
+card is the first thing in the window; the link opens the rest, **Show fewer**
+closes them again, and loading another release starts collapsed. Picking writes nothing: the album's `Albums.MBGID` still changes only
 through **Save ID**, and the card is drawn only when the group has more than one
 release. One `release?release-group={id}&inc=media` request supplies the list,
 cached by group ID, and the plan does not wait for it.
@@ -107,7 +110,12 @@ dialog page.
 The footer of the window shows the add-on version — `Loves MBz 0.6.1` for this
 release, with a test build's channel appended — so you can tell which build is
 running before trusting a screenshot or a report from an older one. The build
-time follows it.
+time follows it. The stamp reads first on the left; the sentence saying what
+**Apply** would write sits beside it, and the two buttons close the row on the
+right.
+
+Every tab is padded by `1rem` on all four sides, so its cards and tables never
+touch the tab strip, the window's edges or the footer.
 
 Below that, **Fields to write** lists only the fields whose MusicBrainz value
 differs from the library, one row and one checkbox each, with the current value,
@@ -133,6 +141,27 @@ one album ID does not open until you confirm a prompt that names the albums (and
 the release ID when they share one); then the first album's release is used and
 every selected track is matched by disc and track number. This matters for
 multi-disc releases too: MediaMonkey gives each disc its own album row.
+
+**Previous** and **Next**, in the header beside **Retry**, walk the list the
+selected track is in — the main tracklist, not the album — exactly as the stock
+Properties dialog's buttons do. They appear only for a single selected library
+track. The list is asked of the main window, because a dialog's own `uitools`
+knows only the dialog's DOM:
+`app.dialogs.getMainWindow().getValue('uitools').getTracklist()`, the same
+source the stock dialog receives as its `allTracks` parameter. A step moves the
+library's selection with the list's own `modifyAsync` — `focusedIndex`,
+`clearSelection()`, `setSelected()` — so the view highlights the neighbour and
+the window follows it. Now Playing hands out a temporary copy of its list; the
+step moves the parent list, which is the one that owns the selection.
+
+rc1 read the album instead, with `app.db.getTracklist(… ORDER BY CDNumber,
+TrackNumber, ID)`: `CDNumber` is not a column of `Songs`, and MediaMonkey raised
+*no such column: CDNumber* as soon as one track was selected. No album is read
+now.
+
+A step is a **load, not a write**: the new track gets its own comparison and its
+own ticks, exactly as if the window had been opened on it, and nothing is
+written until Apply.
 
 | Written to | Fields |
 |---|---|
@@ -171,12 +200,14 @@ rest still commit; the status line reads `Updated 12 of 15 tracks. Skipped 3
 `Writing 7 of 15…`, and when tracks do fail the report names each one with its
 error. Every step — reading the extended tags, writing them, and the commit —
 has a 30-second deadline, so one stuck track is reported instead of leaving the
-window on **Writing…** with the rest of the selection unwritten. **Apply** is
-the window's primary button: the two Apply buttons are one host `Buttons`
-control with `data-default` on Apply, so MediaMonkey draws it highlighted and
-gives it Enter, and a host that will not build the control leaves two plain
-buttons that the window wires itself. Apply is greyed out until the release
-comparison has produced a plan, with a tooltip saying why. **Apply and close**
+window on **Writing…** with the rest of the selection unwritten. Both Apply
+buttons are plain `.button` divs, built like **Retry**, and both carry
+`data-default` — the host's own mark for a primary button, which the skin draws
+in its highlight colour. Primary is a colour, never a size: the host's
+`Buttons` control drew these at its dialog-button size, about twice a normal
+button, and no inline pin brought that back, so the control is gone and the
+box is the one every other button in the window uses. Apply is greyed out until
+the release comparison has produced a plan, with a tooltip saying why. **Apply and close**
 runs the same write and then closes the window through the host's
 `closeWindow` — but only when no track failed, because a failure is a report to
 read, not a window to close over. While it runs, the field checkboxes, tag values, **Add** row,
@@ -217,13 +248,15 @@ is one tab away, in **Fields to write**. The host's
 `Tabs` control is moved with `selectedIndex`; the window's own bar calls
 `showTab('changes')`.
 
-### The field set and the two tabs
+### The field set and the three tabs
 
-The window is two tabs over the one scrolling column the guard pins.
+The window is three tabs over the one scrolling column the guard pins, and none
+draws a card: one card per tab needs no card around it, so the tab title is the
+heading.
 
 - **ID and changes** holds the release group with its release ID field, the
-  release, **Selected tracks** and the MusicBrainz tags editor. **Fields to
-  write** holds the one field table: the fields in `NATIVE_FIELDS` and
+  release and **Selected tracks**. **Fields to write** holds the one field
+  table: the fields in `NATIVE_FIELDS` and
   `TAG_FIELDS` that the configuration page leaves on, each with its scope, the
   native column or Picard tag name it is written as, the library's value, the
   release's, and how many tracks it would change. The page decides which rows
@@ -233,10 +266,43 @@ The window is two tabs over the one scrolling column the guard pins.
   without a tick is a row with nothing to write, and says which of the two
   reasons it is: the plan does not carry it, so either the value matches or the
   release supplied nothing, and `mbzApply.suppliedFields(release)` — the release
-  before any comparison — tells them apart.
-- **The saved set** is one setting, `lovesMBzFieldSet`, written as
-  `{ version: 1, keys: [...] }`. `mbzApply.readFieldSet()` and
-  `mbzApply.writeFieldSet()` are its only reader and writer. A missing setting,
+  before any comparison — tells them apart. The album's title is a row like the
+  album artist: `albumTitle` writes MediaMonkey's own **Album** field (`album`,
+  the `Songs.Album` column that groups the `Albums` row), so it is keyed apart
+  from `title`, the track's title, and the two rows never share a value.
+- **Tags vs. Library** is the window's third tab (0.7.2). What is left of the
+  old third tab is the disagreement strip, and it holds a panel of its own,
+  after **Fields to write**. The tab title says what
+  the rows are — the library's ID against the tag's — so there is no lead-in
+  sentence: a row is the sentence, taking the tab's width and printing both IDs
+  whole — a shortened ID cannot be checked against the field — with **Update
+  library** under it at the tab's left edge, and anything that cannot be done
+  there (a selection over several rows, the two releases' track counts) reads
+  under the button. A tab is always on the strip, so it never hides itself:
+  with nothing to reconcile it says the tags and the library agree, or that the
+  tags could not be read. `ensureTabs()` calls `ensureDivergePanel()`, which
+  builds the panel for a page that predates it, moves the strip and its line out
+  of the old `divergeCard`, and drops that card, because the host keeps the page
+  it loaded at start-up; the `panelTags` an installed page still carries is
+  dropped the same way. The strip writes the tag's ID onto the album or artist
+  row and nothing else — **Use library ID** went with the tag rows — and
+  **Update library** writes on one press, without the confirmation it used to
+  ask: the ID came from the release the window read, so the press is the
+  confirmation. The tab carries the line: an artist's row can take seconds, so
+  the ring turns beside *Updating the library…* while the write runs, the
+  buttons wait for it, and the result — or the failure — stays there until the
+  next load clears it. The line under the album release ID field belongs to
+  **Save ID**.
+- **The saved set** is one setting, `lovesMBzFieldSet`, written as JSON text,
+  `{"version":1,"keys":[...]}`. `mbzApply.readFieldSet()` and
+  `mbzApply.writeFieldSet()` are its only reader and writer. The text, not the
+  object, is the shape: MediaMonkey's persistent store keeps an object written
+  with `app.setValue` — it is in `persistent.json` — but `app.getValue` hands
+  back only scalars and answers `undefined` for that object, so rc3's page read
+  no set at all and drew the whole catalogue ticked on every open. The object
+  shape earlier builds stored is still read where a host does hand it back, and
+  text that will not parse is no set. The next OK in the configuration page
+  rewrites the key as text. A missing setting,
   another version, or a key this build does not declare all fall back to the
   whole catalogue, so installing the build changes nothing until the set is
   edited. An empty list is a real answer: the window offers no field, and the
@@ -255,11 +321,12 @@ The window is two tabs over the one scrolling column the guard pins.
   keyboard behaviour. The one scrolling column stays the only one, and the
   column is measured again for the panel that is shown. A host without the
   control gets the window's own `.mbzButton` bar instead, with `showTab` as its
-  switch, so neither panel is ever unreachable. The
-  field card is not in the page at all: `panelTagSet` is a mount point and
-  `buildFieldSetPanel()` draws the card and its one table into it, so a page
+  switch, so no panel is ever unreachable. The
+  field table is not in the page at all: `panelTagSet` is a mount point and
+  `buildFieldSetPanel()` draws the note and its one table into it, so a page
   installed before the tab gets the same panel and there is no second copy to
-  drift from the first. A page that still carries the old **Fields to write**
+  drift from the first. The cards that are left — the release group, the
+  release and **Selected tracks** — live in the first panel. A page that still carries the old **Fields to write**
   card has it dropped by `ensureTabs()`, so the table exists once. The tab bar and the first panel are built by
   `ensureTabs()` only when the page has neither, like the group card. Why not
   the host's `Tabs` control is recorded in ROADMAP's 0.7.1.
@@ -356,126 +423,55 @@ lookup — you are supplying the identifier yourself. MediaMonkey's own lookup
 can overwrite it the next time it re-matches that release or artist, which is
 also why the confirmation says so.
 
-### MusicBrainz extended tags in the window
+### The files' MusicBrainz tags in the window
 
-The **MusicBrainz tags** table reads the selection's `Songs.ExtendedTags` JSON
-and lists only entries whose names normalize to `MUSICBRAINZ*`. The same tag is
-therefore found whether the file stores it as `MUSICBRAINZ_TRACKID`
-(FLAC/Vorbis) or `MusicBrainz Track Id` (ID3 TXXX). The table does not list
-`Albums.MBGID`, `Albums.MBRGGID` or `Artists.MBGID` as rows; those are separate
-fields — `Albums.MBGID` has its own field above **Fields to write**, the others
-stay in the columns and the IDs dialog. It does compare them with a matching tag
-and flag a disagreement (see below).
+The window reads the selection's `Songs.ExtendedTags` JSON (and, outside the
+library, each file's own tags), but it no longer draws a list of them: 0.7.2
+removed the extended-tag editor, because every one of those tags comes from the
+release the window reads, so writing them by hand was a second path to the same
+values. `applyTagEdits` and the `tagEdits` argument of `applySelectionAsync`
+stay in the engine — the window simply passes none.
 
-Each row shows the raw tag name and its current value. ID tags link to the
-matching MusicBrainz page:
+What the read is for, in order:
 
-| Extended tag | Opens |
-|---|---|
-| `MUSICBRAINZ_ALBUMID` | release |
-| `MUSICBRAINZ_RELEASEGROUPID` | release group |
-| `MUSICBRAINZ_ARTISTID`, `MUSICBRAINZ_ALBUMARTISTID`, performer IDs | artist |
-| `MUSICBRAINZ_TRACKID` | recording |
-| `MUSICBRAINZ_RELEASETRACKID` | track |
-| `MUSICBRAINZ_WORKID` | work |
-| `MUSICBRAINZ_LABELID` | label |
+- **The lookup fallback.** An album row with no `Albums.MBGID` is looked up with
+  the selection's `MUSICBRAINZ_ALBUMID` tag instead of being refused.
+- **The reconciliation strip**, described below.
+- **The links row**: the release, release-group and artist IDs, from the loaded
+  release or, before one is loaded, from the rows and the tags.
 
-A value containing several IDs (`;`, `,`, `/` or whitespace separated) is shown
-as one row per ID, each editable and each with its own link. This matters for
-MP3: ID3v2.3 has no repeated text frames, so MediaMonkey writes several artist
-IDs into one value joined with `/` (`8d1a1d1e…/9b7e2d41…`). Clearing one row
-drops that artist and keeps the rest; on **Apply** the rows are merged back into
-the single stored value, using the `/` separator the file already had instead
-of rewriting it to `;`, which other players would read as one malformed ID.
-On ID tags, values that are not UUIDs are kept, marked **Not a valid
-MusicBrainz ID**, and not linked. Non-ID MusicBrainz tags (album
-status/type/country/date, disc ID) are listed without a link.
-
-Edit a value and press **Apply** to write it back; an empty value removes that
-tag. Values made up only of valid IDs are stored in dashed lower-case form. The
-window re-reads each track's current `ExtendedTags` array and merges only the
-rows you changed, so non-MusicBrainz tags survive. Editing a value never writes
-the album or artist database fields; only the disagreement strip below does, and
-only after a confirmation — except when it fills an empty library field, which
-overwrites nothing and happens immediately.
-
-The **Fields to write** table covers the release side of the same window: native
-fields (`; `-separated album artist and artist, composer, lyricist, date,
-original date, every label joined into `publisher`, title, ISRC, disc number)
-and the extended tags, including the joined credit in
-`ARTISTS`/`ALBUMARTISTS`, `WRITER`, `PRODUCER`, `REMIXER`, `originaldate` and
-`discogs_url`. Neither the native **Original year** field nor the
-`originalyear` tag is written, because a library can store a full `YYYY-MM-DD`
-date there and a four-digit year would replace it. Values that already match are skipped, and each track is matched to
-the release by disc and track number. **Apply** writes the ticked fields on
-every matched track and reports what happened per track. An album without a
-release ID is reported without a request, and the fields and **Apply** are
-hidden in Party Mode.
-
-A track with no MusicBrainz extended tags is not a dead end. Use **Add tag** at
-the bottom of the table: pick the tag, type a value and click **Add** — the new
-row is marked *(not saved yet)* and is written when you press **Apply**, under
-the canonical `MUSICBRAINZ_*` name. Clear the value of such a row before
-**Apply** to discard it. Clearing a tag that already exists still removes it.
-
-Adding `MUSICBRAINZ_ARTISTID` or `MUSICBRAINZ_ALBUMARTISTID` to a tag that
-already holds IDs appends to that tag instead of creating a second entry with
-the same name: the existing IDs keep their order, the new one goes last, and the
-value keeps the separator the file uses (`/` for MP3, `; ` otherwise). Adding an
-ID the tag already has changes nothing.
-
-When the library already knows an ID, you do not have to paste it. The
-**From the library** suggestions above the add row offer the selection's
-`Albums.MBGID`, `Albums.MBRGGID` and `Artists.MBGID` as one-click tags, so a
-track matched in MediaMonkey can be given the matching extended tag without
-typing. A tag that is already listed — or already exists with another value —
-is not suggested; edit its row instead. In a multi-selection a suggestion is
-only offered for IDs that are identical on every selected track.
-
-With several tracks selected, the table shows the tags whose value is the same
-on every selected track that stores them — typically album-level tags such as
-the release, release-group and album-artist IDs — each badged with how many
-tracks carry it (`on 3 of 5 tracks`). Editing one applies the new value to every
-selected track; clearing it removes the tag from every selected track, and a
-tag added with **Add tag** is written to every selected track. Per-track tags
-such as `MUSICBRAINZ_TRACKID` differ by design, so they are listed for a single
-track.
-
-Nothing in the tag table is written until **Apply**, and **Apply** writes each
-track individually, so one failing file does not stop the rest. A track that
-stores the same tag name twice is left out of a multi-selection: there is no
-single row to edit.
-
-In Party Mode the values are disabled but the links still work. The file format
-must support extended tags — formats such as WAV may discard them.
+Tag names are matched across file formats, so `MUSICBRAINZ_TRACKID`
+(FLAC/Vorbis) and `MusicBrainz Track Id` (ID3 TXXX) are the same tag. A value
+holding several IDs (`;`, `,`, `/` or whitespace separated) is compared only when
+it holds exactly one: several artist IDs in one value say nothing about which
+row the artist is.
 
 ### When the tag and the library disagree
 
 The release, release-group and artist IDs exist twice: in the file's extended
 tags and on the `Albums` or `Artists` row. When a single track's tag and its
-library row hold different values, a strip below the tag table says so:
+library row hold different values, the **Tags vs. Library** tab says so:
 
 ```
-The library ID and the tag disagree:
-Release ID — library 3f6a1c2e…, tag 9b7e2d41…   [Use library ID] [Update library]
+Tags vs. Library
+Release ID — library 3f6a1c2e…, tag 9b7e2d41…        [Update library]
 ```
 
-- **Use library ID** puts the library's value into the tag row, so the next
-  **Apply** saves it. The database is not touched.
-- **Update library** writes the tag's value onto the album or artist row. When
-  that field already holds a different ID it asks first, naming the row and how
-  many tracks it covers; filling an empty field overwrites nothing, so it
-  writes straight away. The tag keeps its value. MediaMonkey's own MusicBrainz
+- **Update library** writes the tag's value onto the album or artist row. It does
+  not ask: the ID is the one the window read from the release those tags name,
+  so the press is the confirmation, and the line under the release ID field
+  reports the result. The tag keeps its value; MediaMonkey's own MusicBrainz
   lookup can overwrite that library value later.
+- There is no reverse button. Writing the release's own tags is what **Apply**
+  does, so the strip only ever pushes an ID into the library.
 
 The strip works for a selection as well. The tag side is the value the selected
 tracks share; the library side is what their own album and artist rows hold, and
 it is compared only when those rows agree — a selection spread over albums with
 different IDs has no single library value to compare, so it stays quiet.
-**Use library ID** fills the group row, so **Apply** writes it to every selected
-track. **Update library** is offered only when the selection resolves to one
-album or one artist; when it would touch several rows the strip says so instead
-of copying one release ID onto unrelated albums.
+**Update library** is offered only when the selection resolves to one album or
+one artist; when it would touch several rows the strip says so instead of
+copying one release ID onto unrelated albums.
 
 The artist comparison needs exactly one artist row per selected track — a
 featured or multi-artist credit has no unambiguous row and is left alone — and a
@@ -510,7 +506,14 @@ still reports the disagreement but shows no buttons.
 - **Tag from MusicBrainz** — `dialogs/dlgMBzTag.js` asks `mbzFetch.js` for the
   release behind the scope's first album. `releaseIdForAlbumAsync` reads
   `SELECT MBGID FROM Albums WHERE ID = ?` and returns `''` without any HTTP
-  request when the album has no ID; `fetchReleaseAsync` validates the UUID,
+  request when the album has no ID; `previewAsync` then falls back to the
+  release ID the selection's own tags carry, which the window passes as its
+  second argument — read from the tags the **MusicBrainz tags** tab already
+  loaded, so no file is read twice — and marks the result `fromTag`, while an ID
+  on the album row always wins. Neither path writes anything: the window is a
+  lookup here, and **Save ID** or **Update library** is what reaches the row.
+  Only when the row and the tags both carry none is the lookup dropped.
+  `fetchReleaseAsync` validates the UUID,
   serializes lookups through a queue (at least 1.1 s apart), sends a
   `User-Agent`, retries `503`/`429` with backoff, stops once the dialog has
   closed, and caches the parsed release by ID — in the window, and then in a
@@ -569,20 +572,22 @@ still reports the disagreement but shows no buttons.
   track: the ticked native fields (dates as `YYYYMMDD`, disc numbers as
   numbers, `discNumberInt` rather than the string property), then one read
   and one merged `ExtendedTags` write (`mergeTags` for the fill,
-  `applyTagEdits` for the tag table), then `track.commitAsync()`. A failing
+  `applyTagEdits` for the caller's tag edits), then `track.commitAsync()`. A failing
   track is collected and the rest still commit; at the end
   `app.db.clearCache()` and `uitools.refreshView()` run.
 - **Tag positions** — `mergeTags` replaces a tag in place by normalized name,
   keeping the raw title the file already uses, and collapses duplicate aliases.
   `applyTagEdits` addresses a stored title and occurrence, removes a tag when
-  the value is cleared, and never adds a second entry with the same name.
+  the value is cleared, and never adds a second entry with the same name. The
+  window passes no edits in 0.7.2 — it has no tag editor — so only the engine's
+  own tests exercise that path now.
 - **Library writes** — `setAlbumGuidAsync` / `setArtistGuidAsync` in
   `mbzMbgid.js` run one validated `UPDATE` against `Albums` or `Artists`, then
   `app.db.clearCache()` and `uitools.refreshView()` so MediaMonkey does not keep
   serving old values. An album write updates the in-memory tables directly; an
   artist write rebuilds them, because the artist column is keyed by song. The
-  window's disagreement strip uses these; the tag table never touches those
-  columns.
+  window's disagreement strip uses these; nothing else in the window writes
+  those columns.
 - **Toolbar** — `init.js` adds the button to `righttoolbuttons` with
   `uitools.addToolButton`, the call MediaMonkey uses for its own tool buttons,
   so it sits with the other icons on the right instead of on the custom toolbar.
@@ -590,7 +595,14 @@ still reports the disagreement but shows no buttons.
   removed on start-up.
 - **Lifecycle** — the dialog uses `window.localPromise` / `window.localListen`,
   long loops check `window._cleanUpCalled`, and the cache is only built in the
-  main window (`init.js`). The add-on stores no settings of its own. Every
+  main window (`init.js`). A host event is heard on the control's **container
+  element** (`UI.tabsHost`), never on the control object: `app.listen` on a
+  control unlistens through the control's own `removeEventListener`, and the
+  container is then asked to drop a listener it never had — MediaMonkey reports
+  "listen was not called on this object" as the window closes. The page
+  outlives an open, so the `selected` handler is kept on `window` and
+  registered once, and `buildHostTabs()` adopts a `tabsHost` left by the
+  previous open instead of building a second `Tabs` control in the same page. The add-on stores no settings of its own. Every
   promise the window starts is handled where it is built, through
   `handledInWindow(work, onError)`: a rejection reaching `trackWork` is reported
   by MediaMonkey's promise library as an unhandled exception, because
@@ -616,7 +628,7 @@ Davis *Kind of Blue* (`e32a3f0b…`, CD with five disc IDs), Karajan/Beethoven 9
 
 | Field | JSON path | Destination | State | Seen in a sample |
 |---|---|---|---|---|
-| Release title | `title` | — the album name belongs to the library | refused | every sample |
+| Release title | `title` | native Album, `albumTitle` → `album` | read | every sample |
 | Artist credit | `artist-credit[]` | native Album artist, `ALBUMARTISTS`, `MUSICBRAINZ_ALBUMARTISTID` | read | Daft Punk; Bach / Glenn Gould |
 | Date | `date` | native Date (the year is its first four digits) | read | `2013-05`, `1982`, `2005` |
 | Country | `country` | `RELEASECOUNTRY` | read | `KR`, `XE` |

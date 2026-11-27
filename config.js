@@ -73,11 +73,14 @@
         return stored.keys.slice();
     }
 
-    function readSet(all) {
-        var apply = engine();
-
-        if (apply && typeof apply.readFieldSet === 'function') return apply.readFieldSet();
-
+    /**
+     * The setting as the host hands it back. MediaMonkey's persistent store
+     * keeps an object written with `app.setValue`, but `getValue` hands back
+     * only scalars: the object read as `undefined`, so the panel drew every
+     * field ticked again on every open (0.7.2-rc3). The set is JSON text now;
+     * an object, from a host that does hand it back, is still read.
+     */
+    function storedSet() {
         var stored = null;
 
         try {
@@ -86,7 +89,23 @@
             stored = null;
         }
 
-        return offered(stored, all);
+        if (typeof stored === 'string') {
+            try {
+                stored = JSON.parse(stored);
+            } catch (e) {
+                stored = null;
+            }
+        }
+
+        return stored;
+    }
+
+    function readSet(all) {
+        var apply = engine();
+
+        if (apply && typeof apply.readFieldSet === 'function') return apply.readFieldSet();
+
+        return offered(storedSet(), all);
     }
 
     function writeSet(keys) {
@@ -96,7 +115,7 @@
 
         try {
             if (typeof app === 'undefined' || !app.setValue) return false;
-            app.setValue(SETTINGS_KEY, { version: SETTINGS_VERSION, keys: keys.slice() });
+            app.setValue(SETTINGS_KEY, JSON.stringify({ version: SETTINGS_VERSION, keys: keys.slice() }));
         } catch (e) {
             return false;
         }

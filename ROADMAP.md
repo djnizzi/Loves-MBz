@@ -573,7 +573,7 @@ host draws.
 - [x] The footer pending-work summary (UI 1.1) counts the rows that exist, and
       says so when the saved set leaves nothing to offer.
 - [x] Guard: tab split, saved-set round trip, no tag write from the tag-set tab.
-- [ ] `TECHNICAL.md` and `README.md` describe the setting and the two tabs
+- [ ] `TECHNICAL.md` and `README.md` describe the setting and the three tabs
       (written); the changelog entry is due at release, as usual. UI-ROADMAP's
       3.1 closes with this release.
 - [ ] Open the window in MediaMonkey on a fresh install (no setting) and with

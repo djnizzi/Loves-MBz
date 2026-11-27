@@ -62,6 +62,11 @@ assert.match(
 );
 assert.doesNotMatch(applySource, /native:\s*'discNumber'/, 'Disc # must not write the string discNumber');
 assert.doesNotMatch(applySource, /tag:\s*'SCRIPT'/, 'SCRIPT must never be offered or written');
+assert.match(
+    applySource,
+    /key:\s*'albumTitle'[^}]*native:\s*'album'/,
+    'the album title must be a field of its own, written to the `album` property'
+);
 
 // The dialog stages nothing and writes nothing itself: it asks the engine.
 // Comments are stripped first, so a file may explain the contract in prose.
@@ -122,7 +127,7 @@ assert.match(dialogHtml, /<fieldset class="mbzSection mbzCard mbzHidden" data-id
 assert.match(dialogCode, /show\(UI\.trackSection, false\);/,
     'a release that is not loaded hides the track card');
 assert.doesNotMatch(dialogHtml, /data-id="fieldsSection"/,
-    'the field table lives in the second tab, not in the page');
+    'the field table lives in its own tab, not in the page');
 assert.match(dialogCode, /querySelector\('\[data-id="fieldsSection"\]'\)/,
     'a page installed with the old card has it dropped, so the table exists once');
 assert.match(dialogCode, /setProperty\('display', 'none', 'important'\)/,
@@ -135,6 +140,27 @@ assert.match(dialogCode, /function italicizeInfo/,
     'the asides must be italicized from script');
 assert.match(dialogCode, /setProperty\('font-style', 'italic', 'important'\)/,
     'italic text must outrank the host font');
+
+// Every helper sentence reads as an aside, including the ones the window draws
+// itself after a render: the strip's lines, the reasons in the field table, the
+// group card's message and the links row's lead-in.
+assert.match(dialogHtml, /\.mbzHelp \{[^}]*font-style: italic !important/,
+    'a label that is a sentence is italic too');
+assert.match(dialogHtml, /\.mbzDivergeText \{[^}]*font-style: italic !important/,
+    'the strip line reads as an aside');
+assert.match(dialogCode, /var HELPER_SELECTOR = '[^']*mbzHelp[^']*mbzDivergeText[^']*'/,
+    'one selector names every aside');
+assert.match(dialogCode,
+    /function pinHelperText\(root\)[\s\S]{0,600}?setProperty\('font-style', 'italic', 'important'\)/,
+    'the asides are pinned inline, not only by class');
+assert.match(dialogCode, /pinHelperText\(element\);\s*\n\s*return;/,
+    'a block that becomes visible pins its own asides');
+assert.match(dialogCode, /function scheduleTableSync[\s\S]{0,600}?pinHelperText\(\)/,
+    'the sweep after a render catches what was built into a table');
+assert.match(dialogCode, /row\.className = 'flex column mbzDivergeRow'/,
+    'a conflict\'s sentence and its button are one row, the write under the sentence');
+assert.doesNotMatch(dialogCode, /label\.className = 'mbzLabel'/,
+    'a lead-in is a sentence: only a field name stays upright');
 assert.match(dialogCode, /function renderFields\(plan\)[\s\S]*?apply\.fieldCatalogue\(\)/,
     'the field table is the catalogue, so a matching field is still listed');
 assert.match(dialogHtml, /\.mbzMetaTable th \{[^}]*text-align: left !important/,
@@ -158,8 +184,8 @@ assert.match(dialogHtml, /commonControls\.js/,
     'the dialog must load the skinned control classes');
 assert.match(dialogHtml, /data-control-class="Edit"/,
     'text fields must be skinned Edit controls, not native inputs');
-assert.match(dialogHtml, /data-control-class="Dropdown"/,
-    'the tag picker must be a skinned Dropdown control');
+assert.doesNotMatch(dialogHtml, /data-control-class="Dropdown"/,
+    'the tag picker went with the tag editor: the release supplies the tags');
 assert.doesNotMatch(dialogHtml, /<select|<input/,
     'native form controls take the oversized generic styling');
 assert.match(dialogCode, /basis \* 0\.68/, 'the column must be sized from the screen, not the growing dialog');
@@ -278,6 +304,19 @@ assert.match(groupRowsSlice, /link\.setAttribute\('data-release', release\.id\)/
 assert.match(groupRowsSlice, /cell\.style\.textAlign = 'right'/,
     'the links must line up with the loaded release check');
 
+// A group can list dozens of releases, and this card is the first thing in the
+// window: it previews five and offers a handle for the rest.
+assert.match(dialogCode, /GROUP_PREVIEW_COUNT = 5/,
+    'the group card must preview five releases');
+assert.match(dialogCode, /releases\.slice\(0, GROUP_PREVIEW_COUNT\)/,
+    'the collapsed list is the first five releases');
+assert.match(dialogCode, /link\.setAttribute\('data-group-expand'/,
+    'the list must carry a handle that expands it');
+assert.match(dialogCode, /state\.groupExpanded = expand === 'more'/,
+    'the handle must set the expansion the rows are drawn from');
+assert.match(dialogCode, /shown\.forEach\(function \(release\)/,
+    'the rows must be drawn from what the list shows');
+
 // Picking a release is a load, not a write: Save ID stays the only place that
 // touches Albums.MBGID, and nothing goes through the apply path.
 
@@ -353,12 +392,75 @@ assert.match(dialogCode, /localListen\(UI\.btnRetry, 'click', retryRelease\)/,
 // Apply states its pending work before it runs, and follows the table.
 assert.match(dialogHtml, /data-id="pendingSummary"/,
     'the footer must state what Apply will write');
-assert.match(dialogHtml, /<div class="button mbzButton mbzPrimary" data-id="btnApply"/,
+assert.match(dialogHtml, /<div class="button mbzButton mbzPrimary" data-id="btnApply" data-default="1"/,
     'Apply is a plain button, built like Retry, and marked primary');
+assert.match(dialogHtml, /<div class="button mbzButton mbzPrimary" data-id="btnApplyClose" data-default="1"/,
+    'Apply and close is marked primary the same way, in the same box');
 assert.match(dialogHtml, /\.mbzPrimary \{[^}]*font-weight/,
     'primary is emphasis on the same box, not a bigger button');
 assert.doesNotMatch(dialogHtml, /data-control-class="Buttons"|data-id="applyButtons"/,
     'the host Buttons control drew these at its own size, so it is gone');
+
+// The footer is inverted: the build reads first on the left, then what Apply
+// would write, and the buttons close the row on the right.
+assert.ok(dialogHtml.indexOf('data-id="buildStamp"') < dialogHtml.indexOf('data-id="pendingSummary"'),
+    'the footer must open with the build stamp');
+assert.ok(dialogHtml.indexOf('data-id="pendingSummary"') < dialogHtml.indexOf('data-id="btnApply"'),
+    'what Apply writes must come before the buttons');
+assert.doesNotMatch(dialogHtml, /\.mbzStamp \{[^}]*margin-left: auto/,
+    'the stamp belongs on the left, so nothing pushes it right');
+assert.match(dialogCode, /function ensureFooterOrder/,
+    'a page older than the move must be reordered by the window');
+
+// Every tab keeps a gutter of its own, on all four sides.
+assert.match(dialogHtml, /\.mbzPanel \{[^}]*padding: 1rem/,
+    'the tab contents need padding on all sides');
+assert.match(dialogCode, /function pinPanelPadding/,
+    'a page older than the padding must still get its gutter');
+
+// Previous and next walk the list the selected track is in, the way the stock
+// Properties dialog does: they move the library selection. They start hidden,
+// because most windows are on one track.
+assert.match(dialogHtml, /data-id="btnPrevTrack"[\s\S]{0,120}?>Previous</,
+    'the header offers the previous track');
+assert.match(dialogHtml, /data-id="btnNextTrack"[\s\S]{0,120}?>Next</,
+    'the header offers the next track');
+assert.match(dialogHtml, /data-id="btnPrevTrack"[\s\S]{0,240}?data-id="btnNextTrack"[\s\S]{0,240}?data-id="summary"/,
+    'the step buttons sit together in the header row, before the summary');
+assert.match(dialogCode, /function ensureStepButtons/, 'a page installed without them gets them');
+assert.match(dialogCode, /function mainTracklist\(\)[\s\S]{0,900}?app\.dialogs\.getMainWindow\(\)/,
+    'the list to walk belongs to the main window, not to this dialog');
+assert.match(dialogCode, /getValue\('uitools'\)[\s\S]{0,400}?getTracklist/,
+    'the main window is asked for its tracklist, the way the stock dialog gets it');
+assert.match(dialogCode, /updateStepButtons\(\)[\s\S]{0,400}?scope\.songIds\.length === 1/,
+    'only a single selected track has neighbours');
+assert.match(dialogCode, /owner\.focusedIndex = ownerIndex;[\s\S]{0,240}?owner\.setSelected\(ownerIndex, true\)/,
+    'the library selection is moved in the list itself, so the view follows the step');
+assert.doesNotMatch(dialogCode, /state\.albumTracks\s*=\s*(\[\]|tracks)/,
+    'the album track count and the walked list must not share one state key');
+assert.doesNotMatch(dialogCode, /trackByIdAsync|albumTrackOrderAsync/,
+    'a step needs no second lookup, so neither helper is left behind');
+assert.match(dialogCode, /localListen\(UI\.btnPrevTrack, 'click', previousTrack\)/,
+    'the previous button must be wired');
+assert.match(dialogCode, /localListen\(UI\.btnNextTrack, 'click', nextTrack\)/,
+    'the next button must be wired');
+assert.match(dialogCode, /function updateStepButtons\(\)[\s\S]{0,700}?state\.busy/,
+    'a write locks the step buttons with the rest of the window');
+
+const stepSlice = dialogCode.slice(
+    dialogCode.indexOf('function stepTrack(delta)'),
+    dialogCode.indexOf('function previousTrack')
+);
+
+assert.doesNotMatch(stepSlice, /applySelectionAsync|setExtendedTagsAsync|commitAsync/,
+    'stepping to another track is a load, never a write');
+assert.match(stepSlice, /selectAdjacentAsync/, 'a step moves the library selection');
+assert.doesNotMatch(applySource, /albumTracksAsync/,
+    'the window reads no album: the list it walks is the main window\'s');
+assert.doesNotMatch(applySource, /ORDER BY CDNumber/,
+    'the Songs table has no CDNumber column: ordering by it threw "no such column" on a single track');
+assert.doesNotMatch(applySource, /function trackByIdAsync|function albumTrackOrderAsync/,
+    'one host call replaces the id query and the per-step lookup');
 assert.match(dialogCode, /localListen\(UI\.btnApplyClose, 'click', applyAndClose\)/,
     'Apply and close must be wired to the same write');
 assert.match(dialogCode, /closeAfter && !result\.failed\.length[\s\S]{0,160}?closeWindow\(\)/,
@@ -375,10 +477,10 @@ assert.match(dialogCode, /localListen\(UI\.fieldRows, 'click', updatePending\)/,
 // that has already read its inputs.
 assert.match(dialogCode, /function setBusy/, 'the window must have one busy lock');
 assert.match(dialogCode, /setBusy\(true\)/, 'Apply must lock the window before writing');
-assert.match(dialogCode, /values\[i\]\.disabled = state\.busy \|\| state\.readOnly/,
-    'tag values must be locked while writing');
-assert.match(dialogCode, /if \(state\.busy\) return;\s*\n\s*var input = event && event\.target;/,
-    'tag input must be ignored while writing');
+assert.match(dialogCode, /boxes\[b\]\.controlClass\.disabled = state\.busy \|\| state\.readOnly/,
+    'the field ticks must be locked while writing');
+assert.doesNotMatch(dialogCode, /function onTagInput/,
+    'the tag editor is gone, so there is no tag input to lock');
 assert.match(dialogCode, /function refreshApply/, 'Apply readiness must live in one place');
 assert.match(dialogCode, /!state\.readOnly && !state\.busy && !!state\.plan/,
     'Apply needs a plan and an idle window');
@@ -893,6 +995,21 @@ global.app = {
         '111'
     );
 
+    // The album's name is its own row, written to MediaMonkey's `album` field.
+    // `title` is the track's title; the two must never share a destination.
+    const renamedAlbum = await apply.buildPendingAsync(
+        makeTrack({ id: 8, number: 1, title: 'One', album: 'Old Album Name' }),
+        releaseFixture(),
+        '[]'
+    );
+    const albumTitleField = renamedAlbum.fields.find((field) => field.key === 'albumTitle');
+    assert.ok(albumTitleField, 'an album name that differs is offered');
+    assert.strictEqual(albumTitleField.native, 'album', 'the album name is written to `album`');
+    assert.strictEqual(albumTitleField.current, 'Old Album Name',
+        'the row reports the library value beside the release\'s');
+    assert.strictEqual(renamedAlbum.native.album, 'An Album',
+        'the release title is the value the album field would write');
+
     // Disc # is the integer property, never the string one.
     assert.ok(fieldByKey.discNumber, 'the missing Disc # is offered');
     assert.strictEqual(fieldByKey.discNumber.kind, 'native');
@@ -1355,6 +1472,75 @@ global.app = {
     Date.now = realNow;
 
     /* ---------------------------------------------------------------------- *
+     * 0.7.2: a library row with no release ID falls back to the tracks' tag
+     * ---------------------------------------------------------------------- */
+
+    // `Albums.MBGID` is the lookup key, but MediaMonkey may never have been
+    // given one while the files themselves carry `MUSICBRAINZ_ALBUMID`. The tag
+    // names the same release, so the lookup uses it instead of refusing. The
+    // window reads it from the tags the MusicBrainz tags tab already loaded: a
+    // second read of every file would be a second cost for one setting.
+    assert.match(fetchSource, /async function previewAsync\(albumId, tagReleaseId\)/,
+        'the preview takes the tags\' release ID as a fallback');
+    assert.match(fetchSource, /result\.releaseId = normalizeReleaseId\(tagReleaseId\);/,
+        'the fallback is validated like any other release ID');
+    assert.match(dialogCode, /function taggedAlbumReleaseId\(scope\)/,
+        'the window reads the fallback from the tags it already has');
+    assert.match(dialogCode, /fetch\.previewAsync\(scope\.albumId, tagged\)/,
+        'the album row is asked first, and the tag is offered to the same lookup');
+
+    const taggedSlice = dialogCode.slice(
+        dialogCode.indexOf('function taggedAlbumReleaseId'),
+        dialogCode.indexOf('function loadReleaseAsync')
+    );
+
+    assert.ok(taggedSlice.length > 0, 'the fallback must sit beside the loader');
+    assert.strictEqual(taggedSlice.indexOf('getExtendedTagsAsync'), -1,
+        'the fallback must not read the files again');
+    assert.strictEqual(taggedSlice.indexOf('setAlbumGuidAsync'), -1,
+        'a fallback is a lookup, never a write on the album row');
+
+    // Driven through the gate itself: the row wins when it has an ID, the tag
+    // is used when it does not, and a tag that names no release still costs no
+    // request.
+    let albumRowId = '';
+
+    global.app.db = {
+        getQueryResultAsync: async () => ({
+            eof: false,
+            fields: { getValue: () => albumRowId }
+        })
+    };
+
+    const taggedPreview = await openWindow().previewAsync(
+        777, '11111111-1111-4111-8111-111111111111'
+    );
+
+    assert.strictEqual(taggedPreview.releaseId, releaseOne,
+        'an album row with no ID must fall back to the tag');
+    assert.strictEqual(taggedPreview.fromTag, true,
+        'the window must know the release came from the tag');
+    assert.strictEqual(taggedPreview.release.title, 'An Album',
+        'the fallback release is read like any other');
+
+    albumRowId = releaseTwo;
+    const rowFirst = await openWindow().previewAsync(778, releaseThree);
+
+    assert.strictEqual(rowFirst.releaseId, releaseTwo,
+        'the album row stays the lookup key when it has one');
+    assert.strictEqual(rowFirst.fromTag, false, 'a row ID is not a fallback');
+
+    albumRowId = '0';
+    const noUsableId = await openWindow().previewAsync(779, 'not-a-guid');
+
+    assert.strictEqual(noUsableId.skipped, true,
+        'a tag that is not a release ID still means no request');
+    assert.strictEqual(noUsableId.reason, 'no-release-id');
+    assert.strictEqual(noUsableId.fromTag, false);
+
+    delete global.app.db;
+
+    /* ---------------------------------------------------------------------- *
      * 0.7.1: the saved field set, and the two tabs
      * ---------------------------------------------------------------------- */
 
@@ -1364,7 +1550,7 @@ global.app = {
     const allFieldKeys = catalogue.map((field) => field.key);
 
     assert.deepStrictEqual(allFieldKeys, [
-        'albumArtist', 'date', 'origDate', 'publisher',
+        'albumTitle', 'albumArtist', 'date', 'origDate', 'publisher',
         'title', 'discNumber', 'artist', 'composer', 'lyricist', 'isrc',
         'albumid', 'releasegroupid', 'albumartistid', 'albumartists', 'barcode',
         'status', 'type', 'country', 'catalognumber', 'discogs', 'originaldate',
@@ -1414,6 +1600,7 @@ global.app = {
 
     const supplied = apply.suppliedFields(supplyRelease);
 
+    assert.strictEqual(supplied.albumTitle, true, 'the release title supplies the album field');
     assert.strictEqual(supplied.title, true, 'the release supplies the track title');
     assert.strictEqual(supplied.date, true, 'and the date, even when the library already has it');
     assert.strictEqual(supplied.country, true, 'and the country');
@@ -1427,13 +1614,23 @@ global.app = {
     // through the reader the window calls, not an internal helper.
     const settings = {};
 
+    // MediaMonkey's persistent store keeps an object written with setValue but
+    // hands back only scalars from getValue: the object reads as undefined
+    // (0.7.2-rc3 — why the configuration page's ticks never stuck). The fake
+    // keeps that behaviour, so a set written as an object fails here.
+    const getSetting = (key, fallback) => {
+        if (!(key in settings)) return fallback;
+        const value = settings[key];
+        return value && typeof value === 'object' ? undefined : value;
+    };
+
     global.app = {
-        getValue: (key, fallback) => (key in settings ? settings[key] : fallback),
+        getValue: getSetting,
         setValue: (key, value) => { settings[key] = value; }
     };
 
     function savedSet(stored) {
-        settings.lovesMBzFieldSet = stored;
+        settings.lovesMBzFieldSet = typeof stored === 'string' ? stored : JSON.stringify(stored);
         return apply.readFieldSet();
     }
 
@@ -1449,18 +1646,33 @@ global.app = {
         'turning every field off is a saved answer, not a missing setting');
 
     assert.strictEqual(apply.writeFieldSet(['title', 'barcode']), true);
-    assert.deepStrictEqual(settings.lovesMBzFieldSet, { version: 1, keys: ['title', 'barcode'] },
-        'the configuration page stores the keys under a version');
+    assert.strictEqual(typeof settings.lovesMBzFieldSet, 'string',
+        'the set is written as JSON text: the host hands an object back as undefined');
+    assert.deepStrictEqual(JSON.parse(settings.lovesMBzFieldSet),
+        { version: 1, keys: ['title', 'barcode'] },
+        'the text carries the keys under a version');
     assert.deepStrictEqual(apply.readFieldSet(), ['title', 'barcode'],
         'what was saved is what the next window offers');
 
     apply.writeFieldSet([]);
     assert.deepStrictEqual(apply.readFieldSet(), [], 'an empty set survives the round trip');
 
-    // The window: two panels over the one scrolling column. The strip itself is
-    // not in the page — the script hands the panels to the host's Tabs control,
-    // or draws its own bar — so an installed page that predates the split gets
-    // the same two panels.
+    // A host that does hand the object back still reads it, and text that is
+    // not a set is no setting at all.
+    global.app.getValue = (key, fallback) => (key in settings ? settings[key] : fallback);
+    settings.lovesMBzFieldSet = { version: 1, keys: ['title'] };
+    assert.deepStrictEqual(apply.readFieldSet(), ['title'],
+        'an object, from a host that keeps it, is still read');
+    settings.lovesMBzFieldSet = 'not a set';
+    assert.deepStrictEqual(apply.readFieldSet(), allFieldKeys,
+        'text that will not parse falls back to every field');
+    global.app.getValue = getSetting;
+
+    // The window: three panels over the one scrolling column. The strip itself
+    // is not in the page — the script hands the panels to the host's Tabs
+    // control, or draws its own bar — so an installed page that predates the
+    // split gets the same three panels. The tag editor's tab went in 0.7.2;
+    // the strip of library buttons that shared it has a tab of its own.
     assert.doesNotMatch(dialogHtml, /data-id="tabBar"|data-tab=/,
         'the tab strip is drawn by the script, never pinned in a page an install may keep');
 
@@ -1468,14 +1680,55 @@ global.app = {
         dialogHtml.indexOf('data-id="panelChanges"'),
         dialogHtml.indexOf('data-id="panelTagSet"')
     );
+    const divergePanel = dialogHtml.slice(
+        dialogHtml.indexOf('data-id="panelDiverge"'),
+        dialogHtml.indexOf('data-id="buildStamp"')
+    );
 
-    assert.ok(changesPanel.length > 0, 'both panels must be in the page');
-    for (const id of ['groupCard', 'releaseCard', 'trackSection', 'tagSection']) {
+    assert.ok(changesPanel.length > 0, 'the first panel must be in the page');
+    for (const id of ['groupCard', 'releaseCard', 'trackSection']) {
         assert.ok(changesPanel.includes('data-id="' + id + '"'), id + ' belongs to ID and changes');
     }
+    assert.ok(!changesPanel.includes('data-id="divergeCard"'),
+        'the strip is a tab of its own, not a card in the first tab');
+
+    // The strip is its own tab: the tab title names the two sides, so there is
+    // no fieldset around it, and each row uses the tab's width with its write
+    // under the sentence at the left edge.
+    assert.match(divergePanel, /data-id="divergeBar"/,
+        'the strip lives in its own tab');
+    assert.doesNotMatch(divergePanel, /mbzCard|Tags vs\. Library<\/legend>/,
+        'one tab is one card, so the strip tab carries no card of its own');
+    assert.match(dialogHtml, /\.mbzDiverge \{[^}]*align-items: stretch/,
+        'the rows fill the tab, not the skin\'s content width');
+    assert.match(dialogHtml, /\.mbzDiverge \.button \{[^}]*margin-left: 0/,
+        'the write sits at the tab\'s left edge, under its sentence');
+    assert.match(dialogCode,
+        /text\.textContent = sprintf\(_\('%s \\u2014 library %s, tag %s'\),[\s\S]{0,260}?conflict\.nativeValue \|\|[\s\S]{0,120}?conflict\.tagValue\);/,
+        'the row prints both IDs whole, not shortened');
+    assert.match(dialogCode, /function ensureDivergePanel\(\)[\s\S]{0,900}?panelDiverge/,
+        'a page kept from an older install gets its strip a tab of its own');
+    assert.match(dialogCode, /ensureDivergePanel\(\);/,
+        'the tab is built before the first render');
+    assert.doesNotMatch(dialogCode, /divergenceHost/,
+        'the strip is a tab: it is shown by the strip, never hidden as a card');
+    assert.match(dialogCode,
+        /function renderDivergence\(\)[\s\S]{0,2200}?mbzDivergeRow[\s\S]{0,1400}?data-diverge/,
+        'the button belongs in the row, after the sentence');
+    assert.doesNotMatch(dialogCode, /The library ID and the tag disagree:/,
+        'the card title states it once; a second lead-in would repeat it');
 
     assert.doesNotMatch(changesPanel, /data-id="fieldsSection"/,
-        'the field table is in the second tab only');
+        'the field table is in its own tab');
+
+    // The tag editor went with its tab: no table of tags, no suggestion chips,
+    // no Add tag row and no panel to hold them. Every MusicBrainz tag the window
+    // knows comes from the release it read.
+    assert.doesNotMatch(dialogHtml,
+        /data-id="panelTags"|data-id="tagSection"|data-id="tagTable"|data-id="tagRows"|data-id="suggestBar"|data-id="addBar"|data-id="tagStatus"/,
+        'the manual tag editor and its tab are not in the page');
+    assert.doesNotMatch(dialogHtml, /data-localize>Add tag</,
+        'no Add tag row: the release supplies the tags');
 
     // The catalogue lives in one place only: the page is a mount point and the
     // script draws the card, so a stale install and a fresh one cannot drift.
@@ -1498,7 +1751,10 @@ global.app = {
     assert.match(buildPanelCode, /_\('Fields to write'\)/, 'the card says what it holds');
     assert.doesNotMatch(buildPanelCode, /Save as default|Reset to saved|writeFieldSet/,
         'the window no longer writes the setting; the configuration page does');
-    assert.match(buildPanelCode, /'mbzSection mbzCard'/, 'the catalogue is a card like the others');
+    assert.doesNotMatch(buildPanelCode, /<fieldset|mbzCard/,
+        'the catalogue\'s tab is one card, so it carries no card of its own');
+    assert.match(buildPanelCode, /classList\.add\('mbzSection'\)/,
+        'the panel keeps the padding the card used to add');
     assert.match(dialogCode, /var host = UI\.panelTagSet;\s*var panel = buildFieldSetPanel\(host\);/,
         'a page with the mount point and one without get the same panel');
 
@@ -1510,12 +1766,53 @@ global.app = {
     assert.match(dialogCode, /setAttribute\('data-control-class', 'Tabs'\)/,
         'the strip is the host\'s Tabs control');
     assert.match(dialogCode, /tabs\.addTab\(_\(/, 'one tab per panel');
-    assert.match(dialogCode, /panels\[count - 2\]\.appendChild\(UI\.panelChanges\)/,
+    assert.match(dialogCode, /panels\[count - 3\]\.appendChild\(UI\.panelChanges\)/,
         'the first panel is the first tab\'s content');
-    assert.match(dialogCode, /panels\[count - 1\]\.appendChild\(UI\.panelTagSet\)/,
-        'the second panel is the second tab\'s content');
+    assert.match(dialogCode, /panels\[count - 2\]\.appendChild\(UI\.panelTagSet\)/,
+        'the catalogue is the second tab\'s content');
+    assert.match(dialogCode, /panels\[count - 1\]\.appendChild\(UI\.panelDiverge\)/,
+        'the strip is the third tab\'s content');
+    assert.match(dialogCode, /tabs\.addTab\(_\('Fields to write'\)\);\s*tabs\.addTab\(_\('Tags vs\. Library'\)\)/,
+        'the strip is the last tab, after the catalogue');
+    assert.doesNotMatch(dialogCode, /tabs\.addTab\(_\('MusicBrainz tags'\)\)/,
+        'the tags are not a tab of their own');
     assert.match(dialogCode, /while \(tabs\.length\) tabs\.closeTab\(tabs\.items\[0\]\)/,
-        'a starting tab the control brings is cleared, so the window draws exactly two');
+        'a starting tab the control brings is cleared, so the window draws exactly three');
+    assert.match(dialogCode,
+        /querySelector\('\[data-id="panelTags"\]'\)[\s\S]{0,600}?removeNode\(staleTags\)/,
+        'a page installed with the tag panel drops it; the strip already has its tab');
+
+    // The strip writes the tag's ID into the library and nothing else, and it
+    // does not ask first: the ID came from the release the window read, so the
+    // press is the confirmation. Manual tag writing is gone with the tab.
+    assert.doesNotMatch(dialogCode, /Use library ID|confirmLibraryUpdate|messageDlg/,
+        'the strip only pushes the tag ID into the library, without a prompt');
+    assert.doesNotMatch(dialogCode, /addTagRow|collectEdits|_\('Add tag'\)/,
+        'the window never writes a MusicBrainz tag by hand');
+    // An artist's row can take seconds, so the card says what is happening where
+    // the press was made, with the ring beside the sentence — not up in the
+    // release group card under the album release ID field.
+    assert.match(dialogHtml, /data-id="divergeStatus">[\s\S]{0,240}?data-id="divergeSpinner"/,
+        'the strip tab carries its own line and ring');
+    assert.doesNotMatch(dialogCode, /setAlbumIdStatus\(_\('Updating the library/,
+        'the library write does not report up in the release group card');
+    assert.match(dialogCode,
+        /function writeLibrary\(conflict\)[\s\S]{0,500}?setLibraryStatus\(_\('Updating the library\.\.\.'\), true\)/,
+        'the write starts with the ring and the sentence in the card');
+    assert.match(dialogCode,
+        /setLibraryStatus\(sprintf\(_\('The library %s is now %s\.'\)[\s\S]{0,240}?false\)/,
+        'the card keeps the result after the write');
+    assert.match(dialogCode,
+        /if \(!list\.length\)[\s\S]{0,700}?mbzDivergeText/,
+        'a tab with nothing to reconcile says so instead of hiding itself');
+    assert.match(dialogCode, /function syncDivergeStatus\(\)[\s\S]{0,900}?startSpin\(UI\.divergeSpinner\)/,
+        'the ring turns while the write runs');
+    assert.match(dialogCode, /function ensureDivergePanel\(\)[\s\S]{0,2200}?pinWorkingStyle\(spinner\)/,
+        'a page older than the tab gets its ring too, pinned inline');
+    assert.match(dialogCode, /var spinElements = \[\]/,
+        'the header and the strip can turn a ring at the same time');
+    assert.match(dialogCode, /state\.libraryBusy \|\| !mbz\) return;/,
+        'one library write at a time');
 
     // A host that draws no such control still gets a strip, so neither panel is
     // ever unreachable.
@@ -1527,8 +1824,25 @@ global.app = {
         'the fallback bar still names the panel it shows');
     assert.match(dialogCode, /function showTab\(name\)[\s\S]{0,200}?if \(UI\.tabs\) return;/,
         'the host control shows and hides its own panels');
-    assert.match(dialogCode, /function listenTabChange[\s\S]{0,500}?fitScrollColumn\(\)/,
+    assert.match(dialogCode, /function listenTabChange[\s\S]{0,1600}?fitScrollColumn\(\)/,
         'a panel that is shown again is sized again');
+
+    // A control object passed to app.listen is unlistened by way of the
+    // control's own removeEventListener, and the host then reports "listen was
+    // not called on this object" when the window is torn down. The listener
+    // belongs on the container element, registered once per page.
+    assert.match(dialogCode, /var target = UI\.tabsHost \|\| \(UI\.tabs && UI\.tabs\.container\)/,
+        'the selected event is heard on the strip container, never on the control');
+    assert.match(dialogCode, /window\.localListen\(target, 'selected', onTab\)/,
+        'the window registers it, so the host unlistens it on teardown');
+    assert.doesNotMatch(dialogCode, /app\.listen\(UI\.tabs, /,
+        'a listener on the control object cannot be unlistened by the host');
+    assert.match(dialogCode, /window\._mbzTabListener/,
+        'the page outlives an open, so the listener is registered once');
+    assert.match(dialogCode, /function buildHostTabs[\s\S]{0,1500}?data-id="tabsHost"/,
+        'a page kept from an earlier open is adopted, not given a second strip');
+    assert.match(dialogCode, /function buildHostTabs[\s\S]{0,2600}?if \(tabs\.length !== 3\)/,
+        'an adopted strip already has its three tabs');
 
     assert.match(dialogCode, /function renderFields\(plan\)[\s\S]*?isOffered\(field\.key\)/,
         'Fields to write offers only the saved set');
@@ -1591,8 +1905,14 @@ global.app = {
     // when OK is pressed, both with the panel's node.
     const configSettings = {};
 
+    // The same store the engine reads: an object written with setValue comes
+    // back as undefined, which is how rc3 lost every tick.
     global.app = {
-        getValue: (key, fallback) => (key in configSettings ? configSettings[key] : fallback),
+        getValue: (key, fallback) => {
+            if (!(key in configSettings)) return fallback;
+            const value = configSettings[key];
+            return value && typeof value === 'object' ? undefined : value;
+        },
         setValue: (key, value) => { configSettings[key] = value; }
     };
 
@@ -1679,7 +1999,7 @@ global.app = {
         { version: 1, keys: ['title', 'barcode'] }
     ]) {
         if (stored === undefined) delete configSettings.lovesMBzFieldSet;
-        else configSettings.lovesMBzFieldSet = stored;
+        else configSettings.lovesMBzFieldSet = JSON.stringify(stored);
 
         configInfo.load(configPanel, {});
 
@@ -1703,7 +2023,7 @@ global.app = {
 
     // The box the reader clicks is the one save reads back, and only those keys
     // are written.
-    configSettings.lovesMBzFieldSet = { version: 1, keys: ['title', 'barcode'] };
+    configSettings.lovesMBzFieldSet = JSON.stringify({ version: 1, keys: ['title', 'barcode'] });
     configInfo.load(configPanel, {});
 
     configInfo.rows.find((row) => row.key === 'title').box.controlClass.checked = false;
@@ -1711,9 +2031,18 @@ global.app = {
 
     configInfo.save(configPanel, {});
 
-    assert.deepStrictEqual(configSettings.lovesMBzFieldSet,
+    assert.strictEqual(typeof configSettings.lovesMBzFieldSet, 'string',
+        'save writes the set as JSON text, the one shape the host reads back');
+    assert.deepStrictEqual(JSON.parse(configSettings.lovesMBzFieldSet),
         { version: 1, keys: ['composer', 'barcode'] },
         'save writes exactly the ticks, in catalogue order, under the version');
+
+    // The user's report: untick, press OK, open the panel again — what was
+    // saved is what is drawn.
+    configInfo.load(configPanel, {});
+
+    assert.deepStrictEqual(ticks(configInfo), ['composer', 'barcode'],
+        'the panel opened again ticks exactly what save wrote');
 
     // The toolbar switch is the page's own: on unless the setting says off, and
     // read by init.js, which adds the button at start-up.
@@ -1747,7 +2076,7 @@ global.app = {
     // rather than using its copy.
     const delegated = openConfig(true);
 
-    configSettings.lovesMBzFieldSet = { version: 1, keys: ['title', 'barcode'] };
+    configSettings.lovesMBzFieldSet = JSON.stringify({ version: 1, keys: ['title', 'barcode'] });
     delegated.load(configPanel, {});
 
     assert.deepStrictEqual(ticks(delegated), ['title', 'barcode'],
@@ -1755,7 +2084,7 @@ global.app = {
 
     // A control that will not initialise must say so, keep no rows to save, and
     // leave the setting alone.
-    configSettings.lovesMBzFieldSet = { version: 1, keys: ['title'] };
+    configSettings.lovesMBzFieldSet = JSON.stringify({ version: 1, keys: ['title'] });
     configSettings.lovesMBzToolbarButton = false;
 
     const realInitialize = global.initializeControl;
@@ -1772,7 +2101,8 @@ global.app = {
 
     configInfo.save(configPanel, {});
 
-    assert.deepStrictEqual(configSettings.lovesMBzFieldSet, { version: 1, keys: ['title'] },
+    assert.deepStrictEqual(JSON.parse(configSettings.lovesMBzFieldSet),
+        { version: 1, keys: ['title'] },
         'a page that drew no rows keeps the setting it did not edit');
     assert.strictEqual(configSettings.lovesMBzToolbarButton, false,
         'a page that drew nothing leaves the toolbar switch alone too');

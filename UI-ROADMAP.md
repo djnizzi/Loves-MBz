@@ -281,6 +281,17 @@ Goal: the window still works when there is a lot to read.
   Configure**, so the general setting is reachable without opening the window.
   The tab stays as the in-context view of the same setting, with the
   "this release" column the configuration page has no release to fill.
+- **Changed in 0.7.2:** the split is three tabs. Tab 1 keeps the release group,
+  the release and the selected tracks; tab 2 is the one field table; tab 3 is
+  the strip that reconciles
+  the library IDs with the tags. The tag editor held
+  a tab for one build and is gone: every MusicBrainz tag the window offers comes
+  from the release, so a manual editor was a second path to the same values.
+  One card per tab needs no card around it, so the tab titles are the headings;
+  the cards that are left — all in tab 1 — keep theirs. The strip's tab says
+  when the tags and the library agree, so it is never an empty box. The same
+  build marks both Apply buttons with the host's `data-default`, so primary is
+  the skin's highlight colour at the size Retry has.
 
 ### 3.2 Field selection controls · S
 - Add `All` / `None` per scope, and show `9 of 12 selected` in the section

@@ -38,6 +38,11 @@
             padding-right: 4px;
         }
         .mbzSection { padding-top: 10px; }
+        /* Every tab keeps a gutter of its own, on all four sides, so its cards
+           and tables never touch the strip, the window's edges or the footer.
+           Declared after `.mbzSection` so a panel that also carries that class
+           keeps the full padding rather than its 10px top. */
+        .mbzPanel { box-sizing: border-box; padding: 1rem; }
         .mbzSectionTitle {
             font-weight: bold;
             padding: 2px 0 4px 0;
@@ -95,17 +100,7 @@
             width: 100% !important;
             font-family: monospace;
         }
-        html.dialog .mbzTagRoot .mbzAddValue {
-            display: flex !important;
-            align-items: center;
-        }
-        html.dialog .mbzTagRoot .mbzAddValue input {
-            align-self: center;
-            min-width: 0;
-            width: 100% !important;
-        }
         .mbzStamp {
-            margin-left: auto;
             font-size: 0.9em;
             opacity: 0.65;
             white-space: nowrap;
@@ -135,13 +130,6 @@
         .mbzTable tr.mbzChanged td { font-weight: bold; }
         .mbzTable tr.mbzNew td { border-top: 1px dashed rgba(128, 128, 128, 0.55); }
 
-        .mbzValue {
-            width: 100%;
-            min-width: 16em;
-            box-sizing: border-box;
-            padding: 2px 5px;
-        }
-        .mbzValue.mbzInvalid { outline: 1px solid #d9534f; }
         .mbzLinks { white-space: nowrap; }
         .mbzLinks a { margin-right: 10px; }
 
@@ -150,6 +138,11 @@
         .mbzInfo { font-style: italic !important; }
         /* The same weight as the meta table's labels. */
         .mbzLabel { opacity: 0.7; font-size: 0.95em; }
+        /* A label that is a sentence rather than a field name: the strip's
+           lines, the links row's lead-in. Helper text is always italic, and the
+           window pins it inline too, so neither the host's sheet nor a page
+           kept from an older install can leave it upright. */
+        .mbzHelp { opacity: 0.7; font-size: 0.95em; font-style: italic !important; }
         .mbzWarning { color: #d9534f; white-space: normal; font-style: italic !important; }
         .mbzHidden { display: none !important; }
         .mbzTabBar { align-items: center; gap: 8px; }
@@ -157,8 +150,13 @@
         .mbzTabActive { opacity: 1; font-weight: 600 !important; }
         .mbzDisabled { opacity: 0.5; pointer-events: none; }
         .mbzButton { padding: 0 14px; line-height: 24px; white-space: nowrap; }
-        /* Primary is emphasis on the same box, never a bigger button: the host's
-           `Buttons` control sized Apply at twice this and cannot be pinned back. */
+        /* The step buttons sit in the header row, so they must not shrink it
+           when they appear. */
+        .mbzStep { flex: 0 0 auto; }
+        /* Primary is the host's own marking: the skin draws `.button[data-default]`
+           in its highlight colour, so the colour comes from the skin and the box
+           keeps the size of any other button. The weight is the one addition,
+           because a skin that draws no highlight would then show nothing. */
         .mbzPrimary { font-weight: 600 !important; }
 
         /* The busy ring: it turns while a lookup or a write runs, next to the
@@ -179,23 +177,16 @@
         }
         @keyframes mbzSpin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
 
-        .mbzSuggest, .mbzAdd { flex-wrap: wrap; align-items: center; column-gap: 6px; row-gap: 6px; padding-top: 6px; }
-        .mbzChip { cursor: pointer; padding: 0 10px; line-height: 22px; }
-        .mbzAddTag { flex: 0 1 auto; min-width: 14em; max-width: 26em; }
-        .mbzAddValue { flex: 1 1 16em; min-width: 12em; }
-
-        .mbzDiverge {
-            gap: 4px;
-            margin-top: 4px;
-            padding: 6px 8px;
-            border: 1px solid rgba(217, 161, 59, 0.65);
-            border-radius: 4px;
-            background-color: rgba(217, 161, 59, 0.12);
-            white-space: normal;
-        }
-        .mbzDivergeItem { align-items: center; gap: 8px; flex-wrap: wrap; }
-        .mbzDivergeText { flex: 1; min-width: 14em; }
-        .mbzDiverge .button { white-space: nowrap; }
+        /* The rows fill the tab: the sentence has the whole width, enough for a
+           full ID on one line, and the button reads under it at the tab's left
+           edge, so three conflicts line up instead of stacking as ragged lines
+           in the middle. */
+        .mbzDiverge { gap: 10px; padding: 2px 0 0 0; white-space: normal; align-items: stretch !important; }
+        .mbzDivergeItem { gap: 5px; align-self: stretch; }
+        .mbzDivergeRow { flex-direction: column !important; align-items: flex-start !important; gap: 6px; }
+        .mbzDivergeText { flex: 1 1 auto; width: 100%; min-width: 0; overflow-wrap: anywhere; font-style: italic !important; }
+        .mbzDiverge .button { margin-left: 0; align-self: flex-start; white-space: nowrap; }
+        .mbzDivergeStatus { align-items: center; gap: 8px; }
 
         .mbzFooter {
             align-items: center;
@@ -212,6 +203,13 @@
 
         <div class="flex row" style="align-items: center; gap: 10px;">
             <div class="mbzSpinner mbzHidden" data-id="working"></div>
+            <!-- Previous and next walk the list the selected track is in, the
+                 way the stock Properties dialog does. They are only on screen
+                 for a single selected track, which is why they start hidden. -->
+            <div class="button mbzButton mbzStep mbzHidden" data-id="btnPrevTrack" data-localize
+                title="Select the previous track in the list.">Previous</div>
+            <div class="button mbzButton mbzStep mbzHidden" data-id="btnNextTrack" data-localize
+                title="Select the next track in the list.">Next</div>
             <label data-id="summary" class="padding fill mbzInfo" data-localize>Reading the release from MusicBrainz...</label>
             <div class="button mbzButton" data-id="btnRetry" data-localize
                 title="Read the release from MusicBrainz again, and this release group's releases with it.">Retry</div>
@@ -225,9 +223,9 @@
 
         <div class="mbzLinks mbzHidden" data-id="linksBar"></div>
 
-        <!-- The tab strip is not in the page: the script hands the two panels
+        <!-- The tab strip is not in the page: the script hands the three panels
              below to the host's own Tabs control, or draws its own bar on a
-             host that has none. A page older than that still gets both. -->
+             host that has none. A page older than that still gets all three. -->
         <div class="mbzTagScroll" data-id="scrollColumn">
             <div class="mbzPanel" data-id="panelChanges">
             <!-- The other releases of the loaded release's group, first: a
@@ -289,56 +287,51 @@
                 </table>
             </fieldset>
 
-            <fieldset class="mbzSection mbzCard" data-id="tagSection">
-                <legend class="mbzCardTitle" data-localize>MusicBrainz tags</legend>
-                <label data-id="tagSummary" class="mbzInfo"></label>
-
-                <table class="mbzTable" data-id="tagTable">
-                    <thead>
-                        <tr>
-                            <th data-localize>Tag</th>
-                            <th data-localize>Value</th>
-                            <th data-localize>Open</th>
-                        </tr>
-                    </thead>
-                    <tbody data-id="tagRows"></tbody>
-                </table>
-
-                <label data-id="tagEmpty" class="mbzNote"></label>
-
-                <div class="flex column mbzDiverge mbzHidden" data-id="divergeBar"></div>
-                <div class="flex row mbzSuggest mbzHidden" data-id="suggestBar"></div>
-
-                <div class="flex row mbzAdd" data-id="addBar">
-                    <label class="mbzLabel" data-localize>Add tag</label>
-                    <div data-id="addTag" class="mbzAddTag" data-control-class="Dropdown"
-                        data-init-params="{readOnly: true}"></div>
-                    <div data-id="addValue" class="mbzAddValue fill" data-control-class="Edit"></div>
-                    <div class="button mbzButton" data-id="addButton" data-localize>Add</div>
-                </div>
-
-                <label data-id="tagStatus" class="mbzNote"></label>
-            </fieldset>
-
             <label data-id="note" class="mbzNote" data-localize>Nothing is written until Apply. Closing the window writes nothing.</label>
             </div>
 
-            <!-- A mount point, not a second copy: the script draws the card and
-                 its one table, so a page installed before this tab gets the
-                 same panel and there is nothing to keep in step. -->
-            <div class="mbzPanel mbzHidden" data-id="panelTagSet"></div>
+            <!-- A mount point, not a second copy: the script draws its one
+                 table, so a page installed before this tab gets the same panel
+                 and there is nothing to keep in step. One card per tab needs no
+                 card around it, so the tab title is the heading. -->
+            <div class="mbzPanel mbzSection mbzHidden" data-id="panelTagSet"></div>
+
+            <!-- The library's IDs against the tags the files carry, as the
+                 window's third tab: the tab title says what the rows are, so
+                 each row is the sentence and the write — both IDs printed
+                 whole, because a shortened ID cannot be checked against the
+                 field — with Update library under it at the left edge. Update
+                 library writes the tag's ID onto the album or artist row;
+                 nothing here writes a tag. One tab is one card, so there is no
+                 fieldset around it. -->
+            <div class="mbzPanel mbzSection mbzHidden" data-id="panelDiverge">
+                <div class="flex column mbzDiverge" data-id="divergeBar"></div>
+                <!-- The tab's own line for a library write: an artist's row can
+                     take seconds, so the ring turns beside the sentence and the
+                     result stays where the press was made. -->
+                <div class="flex row mbzDivergeStatus mbzHidden" data-id="divergeStatus">
+                    <div class="mbzSpinner mbzHidden" data-id="divergeSpinner"></div>
+                    <label data-id="divergeStatusText" class="mbzNote"></label>
+                </div>
+            </div>
+
         </div>
 
         <div class="flex row mbzFooter">
-            <!-- Two plain buttons, built exactly like Retry above: the host's
-                 `Buttons` control drew them at its own dialog-button size,
-                 about twice this one, and no inline pin brought that back. Apply
-                 carries the primary emphasis instead. -->
-            <div class="button mbzButton mbzPrimary" data-id="btnApply" data-localize>Apply</div>
-            <div class="button mbzButton" data-id="btnApplyClose" data-localize>Apply and close</div>
+            <!-- The build first, then what Apply would write, then the buttons
+                 at the flush right edge: the stamp is a reference, the
+                 sentence belongs to the action beside the buttons, and the
+                 empty `applyStatus` grows to hold them there. -->
+            <label data-id="buildStamp" class="mbzStamp"></label>
             <label data-id="pendingSummary" class="mbzPending"></label>
             <label data-id="applyStatus" class="fill mbzInfo"></label>
-            <label data-id="buildStamp" class="mbzStamp"></label>
+            <!-- Two plain buttons, built exactly like Retry above: the host's
+                 `Buttons` control drew them at its own dialog-button size,
+                 about twice this one, and no inline pin brought that back. Both
+                 are primary, marked the way the host marks one — `data-default`
+                 — which colours the skin's highlight without touching the box. -->
+            <div class="button mbzButton mbzPrimary" data-id="btnApply" data-default="1" data-localize>Apply</div>
+            <div class="button mbzButton mbzPrimary" data-id="btnApplyClose" data-default="1" data-localize>Apply and close</div>
         </div>
     </div>
 </body>
