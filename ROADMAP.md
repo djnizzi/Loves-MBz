@@ -630,6 +630,43 @@ same setting now has a page of its own.
 - [x] `README.md` and `TECHNICAL.md` describe the page, and the changelog entry
       is written for the release.
 
+### 0.7.2 — "Looking Good": the window reads as three tabs
+
+The window's own pass, shipped: the cards are tabs, nothing in the card is
+squeezed, and the listener that crashed MediaMonkey on close is gone. Tagged
+`v0.7.2`, with `LovesMBz.mmip` on the GitHub release.
+
+- **Three tabs, one card each.** **ID and changes**, **Fields to write** and
+  **Tags vs. Library**, in that order, with no box around a box: the tab title
+  is the heading. The tag editor's tab is gone with the editor — every tag the
+  window offers comes from the release it read.
+- **The strip is the third tab.** Both IDs printed whole on the tab's width,
+  **Update library** at the left edge under the sentence, and an italic note
+  when the tags and the library agree or the tags could not be read, because a
+  tab never hides itself.
+- **The close crash.** The `selected` listener was registered on the `Tabs`
+  control object and unlistened from its container, so MediaMonkey reported
+  *listen was not called on this object* when the window was torn down. It is
+  registered once, on `UI.tabsHost`, and an earlier strip is adopted instead of
+  built twice.
+- **Readability.** Every aside is italic and pinned inline, both Apply buttons
+  carry the host's default marker, the footer puts the build stamp first and
+  the buttons last, each panel keeps a `1rem` gutter, and a long release group
+  shows five rows until **Show all N releases**.
+- **Album title is a field.** `albumTitle` writes MediaMonkey's **Album**
+  column, keyed apart from the track's `title`.
+- **A library row without a release ID uses the tag.** An empty `Albums.MBGID`
+  with `MUSICBRAINZ_ALBUMID` on the tracks reads that release; nothing is
+  written, so **Save ID** and **Update library** still put the ID on the album.
+- **The saved field set survives a reopen.** `lovesMBzFieldSet` is stored as
+  JSON text, because `app.getValue` does not hand back the object
+  `app.setValue` kept.
+- [x] `CHANGELOG.md`, `README.md`, `TECHNICAL.md`, `UI-ROADMAP.md` and this
+      file describe the three tabs and the write rules; the guard pins the tab
+      order, the panel mapping, the empty-tab note and the listener's home.
+- [ ] Test the package in MediaMonkey: the three tabs in order, the empty-tab
+      note, and closing MediaMonkey with the window open.
+
 ## 0.8.0 — general UI revision (TBD)
 
 Placeholder: the scope is not set yet. It takes what UI-ROADMAP has left after

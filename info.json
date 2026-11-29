@@ -1,7 +1,7 @@
 {
     "title": "Loves MBz",
     "id": "lovesMBz",
-    "description": "a MediaMonkey addon for total control over your semi automated tagging thanks to the MusicBrainz API",
+    "description": "Total control over your semi automated tagging thanks to the MusicBrainz API",
     "version": "0.7.2",
     "author": "NiZDesign",
     "type": "metadata",

@@ -4,7 +4,7 @@ All notable changes to Loves MBz, newest first. Version numbers match
 `info.json` and the git tags. A test build names its channel in the window
 footer and in the package, because `info.json` must stay three numbers.
 
-## 0.7.2 "Looking Good" (2026-11-27)
+## 0.7.2 "Looking Good" (2026-11-29)
 
 Readability of the window, and two things Track Properties has: the album is
 walkable from inside it, and the album's name is a field like the rest.
