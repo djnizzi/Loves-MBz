@@ -686,11 +686,18 @@ the failure.
   `discogs_url`, not for the release, so it must not double an outage.
 - **The window says it is trying again**, on the summary the load already
   wrote, and puts that line back when the retry lands or the queue gives up.
+- **A Test MusicBrainz button** sits beside Retry: three requests to one
+  artist, spaced by the queue, each with the 8-second patience and no retry. It
+  reports answering (with the seconds), slow (median over 2 s), busy, silent or
+  unreachable on the footer line, so a bad release can be told from a bad
+  service before another Retry. A 404 counts as an answer; nothing is written.
 - [x] `mbzFetch.js`: `FIRST_TIMEOUT_MS`/`RETRY_TIMEOUT_MS`, the timeout catch,
-      `setRetryHandler`, `attempts: 1` for the optional request.
+      `setRetryHandler`, `attempts: 1` for the optional request, `probeAsync`.
+- [x] `dialogs/dlgMBzTag.html` and `.js`: the `btnProbe` button, `probeReport`
+      and `probeMusicBrainz`.
 - [x] `dialogs/dlgMBzTag.js`: `watchRetries()`, installed once per open.
 - [x] `tests/tag-path.test.js`: silence → answer, always-silent, busy → answer,
-      and the per-attempt patience.
+      the per-attempt patience, and the probe's three verdicts.
 - [x] `TECHNICAL.md` and the changelog describe it; the test build reads
       0.7.3-rc1 in the footer and in the package name.
 - [ ] Test the rc package in MediaMonkey: a normal album, the "trying again"

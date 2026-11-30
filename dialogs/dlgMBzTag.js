@@ -21,13 +21,13 @@ localRequirejs('mbzMbgid');
  * The build this window belongs to, shown in the footer. Keep it equal to
  * info.json: tests/tag-path.test.js fails when the two disagree.
  * MediaMonkey only accepts a three-number manifest version, so a test build
- * carries its channel separately and reads as 0.7.3-rc1 in the footer.
+ * carries its channel separately and reads as 0.7.3-rc2 in the footer.
  */
 var ADDON_VERSION = '0.7.3';
-var BUILD_CHANNEL = 'rc1';   // '' for a release build
+var BUILD_CHANNEL = 'rc2';   // '' for a release build
 
 /* Filled in by tools/build-mmip.js; empty when the dialog runs from source. */
-var BUILD_TIME = '2026-11-30 13:22';
+var BUILD_TIME = '2026-11-30 13:43';
 
 /* Restored whenever a release finally loads, so an error note does not linger. */
 var DEFAULT_NOTE = _('Nothing is written until Apply. Closing the window writes nothing.');
@@ -233,6 +233,7 @@ function init(params) {
         summary: qid('summary'),
         working: qid('working'),
         btnRetry: qid('btnRetry'),
+        btnProbe: qid('btnProbe'),
         // Built by ensureStepButtons() when the installed page has none.
         btnPrevTrack: qid('btnPrevTrack'),
         btnNextTrack: qid('btnNextTrack'),
@@ -739,6 +740,87 @@ function init(params) {
 
     function mbzTagErrorCode(error) {
         return (error && error.mbzCode) ? String(error.mbzCode) : '';
+    }
+
+    /* ---------------------------------------------------------------- *
+     * Is MusicBrainz answering? The probe, drawn on the footer line
+     * ---------------------------------------------------------------- */
+
+    function probeSeconds(ms) {
+        return (Math.max(0, ms) / 1000).toFixed(1);
+    }
+
+    /** "2 said busy, 1 stayed silent" — what failed, in the reader's words. */
+    function probeFailureText(counts) {
+        var phrases = {
+            busy: _('said busy'),
+            timeout: _('stayed silent'),
+            network: _('could not connect'),
+            http: _('answered with an error'),
+            'bad-response': _('answered with something that is not JSON'),
+            'bad-json': _('answered with something that is not JSON')
+        };
+        var parts = [];
+
+        Object.keys(counts).forEach(function (code) {
+            parts.push(sprintf(_('%s %s'), counts[code], phrases[code] || code));
+        });
+
+        return parts.join(', ');
+    }
+
+    function probeReport(result) {
+        var total = result.attempts.length;
+        var answered = result.answered;
+
+        if (result.verdict === 'healthy') {
+            return sprintf(_('MusicBrainz is answering: %s of %s, %s–%s s.'),
+                answered, total,
+                probeSeconds(result.fastest), probeSeconds(result.slowest));
+        }
+
+        if (result.verdict === 'slow') {
+            return sprintf(_('MusicBrainz is answering slowly: %s of %s, %s–%s s. A lookup gets there, it just takes a while.'),
+                answered, total,
+                probeSeconds(result.fastest), probeSeconds(result.slowest));
+        }
+
+        if (result.verdict === 'busy') {
+            return sprintf(_('MusicBrainz is up but busy: %s of %s answered, and %s. Try again in a minute.'),
+                answered, total, probeFailureText(result.counts));
+        }
+
+        if (result.verdict === 'unreachable') {
+            return sprintf(_('musicbrainz.org could not be reached at all: %s of %s failed to connect. Check the connection, or a proxy or firewall between this computer and the site.'),
+                total - answered, total);
+        }
+
+        return sprintf(_('MusicBrainz did not answer: %s of %s answered, and %s. Nothing in the window needs fixing — the albums you opened in the last half hour still open from the cache.'),
+            answered, total, probeFailureText(result.counts));
+    }
+
+    /**
+     * Three small requests, no retry, nothing written: a failed release and a
+     * failed service look the same from the summary line, and this is how the
+     * reader tells them apart before pressing Retry again.
+     */
+    function probeMusicBrainz() {
+        if (!fetch || typeof fetch.probeAsync !== 'function' || state.probeBusy) return;
+
+        state.probeBusy = true;
+        if (UI.btnProbe) UI.btnProbe.classList.add('mbzDisabled');
+        setStatus(_('Testing MusicBrainz…'));
+
+        fetch.probeAsync(function (index, total) {
+            setStatus(sprintf(_('Testing MusicBrainz… %s of %s'), index, total));
+        }).then(function (result) {
+            setStatus(probeReport(result));
+        }, function (error) {
+            setStatus(sprintf(_('The test could not run: %s'), mbzTagErrorText(error)));
+        }).then(function () {
+            state.probeBusy = false;
+            if (UI.btnProbe) UI.btnProbe.classList.remove('mbzDisabled');
+        });
     }
 
     /** Retrying cannot help when MusicBrainz has no release with that ID. */
@@ -3939,6 +4021,7 @@ function init(params) {
 
     if (UI.btnSearch) window.localListen(UI.btnSearch, 'click', openSearch);
     if (UI.btnRetry) window.localListen(UI.btnRetry, 'click', retryRelease);
+    if (UI.btnProbe) window.localListen(UI.btnProbe, 'click', probeMusicBrainz);
     if (UI.fieldRows) window.localListen(UI.fieldRows, 'click', updatePending);
     if (UI.fieldRows) window.localListen(UI.fieldRows, 'change', updatePending);
     if (UI.groupRows) window.localListen(UI.groupRows, 'click', onGroupClick);

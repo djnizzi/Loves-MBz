@@ -665,6 +665,97 @@
         return run;
     }
 
+    /*
+     * The health probe.
+     *
+     * When a lookup fails the reader cannot tell a dead service from a bad
+     * release, and retrying is a guess that costs half a minute. Three small
+     * requests answer it: each takes the same spacing as every other request,
+     * gets the impatient patience, and is never retried, because a probe that
+     * retried would measure the retry rather than the service.
+     *
+     * Any well-formed ID answers the question. A 404 counts as an answer: the
+     * probe asks whether MusicBrainz replies, not whether it knows this artist.
+     */
+    var PROBE_URL = API_ROOT + 'artist/f27ec8db-af05-4f36-916e-3d57f91ecf5e?fmt=json';
+    var PROBE_ATTEMPTS = 3;
+    var PROBE_SLOW_MS = 2000;
+
+    async function probeOnceAsync() {
+        var started = now();
+
+        try {
+            var data = await sendAsync(PROBE_URL, FIRST_TIMEOUT_MS);
+
+            // A null answer is a 503/429: the service spoke, and said busy.
+            return { code: data === null ? 'busy' : 'ok', ms: now() - started };
+        } catch (e) {
+            var code = (e && e.mbzCode) ? String(e.mbzCode) : 'network';
+            if (code === 'not-found') return { code: 'ok', ms: now() - started };
+
+            return { code: code, ms: now() - started };
+        }
+    }
+
+    /**
+     * @param {function(number, number)} [onProgress] told `index, total` before
+     *        each attempt, so the window can count them on screen.
+     * @returns {Promise<{verdict: string, attempts: Array<{code: string,
+     *   ms: number}>, counts: Object, answered: number, fastest: number,
+     *   slowest: number, median: number}>} `verdict` is `healthy`, `slow`,
+     *   `busy`, `silent` or `unreachable`.
+     */
+    async function probeAsync(onProgress) {
+        var attempts = [];
+
+        for (var i = 0; i < PROBE_ATTEMPTS; i++) {
+            if (typeof onProgress === 'function') {
+                try { onProgress(i + 1, PROBE_ATTEMPTS); } catch (e) {}
+            }
+
+            // One job per attempt: a lookup the reader queues meanwhile then
+            // waits for one request, not for the whole probe.
+            attempts.push(await enqueueAsync(probeOnceAsync));
+        }
+
+        var times = attempts
+            .filter(function (a) { return a.code === 'ok'; })
+            .map(function (a) { return a.ms; })
+            .sort(function (a, b) { return a - b; });
+
+        var counts = {};
+        attempts.forEach(function (a) {
+            if (a.code !== 'ok') counts[a.code] = (counts[a.code] || 0) + 1;
+        });
+
+        var answered = times.length;
+        var verdict;
+
+        if (answered === attempts.length) {
+            verdict = times[Math.floor((times.length - 1) / 2)] > PROBE_SLOW_MS
+                ? 'slow'
+                : 'healthy';
+        } else if (!answered && !Object.keys(counts).some(function (code) {
+            return code !== 'network';
+        })) {
+            verdict = 'unreachable';
+        } else if (counts.busy) {
+            verdict = 'busy';
+        } else {
+            verdict = 'silent';
+        }
+
+        return {
+            verdict: verdict,
+            attempts: attempts,
+            counts: counts,
+            answered: answered,
+            fastest: answered ? times[0] : 0,
+            slowest: answered ? times[times.length - 1] : 0,
+            median: answered ? times[Math.floor((times.length - 1) / 2)] : 0
+        };
+    }
+
     /**
      * Everything the preview needs for one album.
      *
@@ -719,6 +810,7 @@
         previewAsync: previewAsync,
         fetchReleaseAsync: fetchReleaseAsync,
         fetchReleaseGroupReleasesAsync: fetchReleaseGroupReleasesAsync,
+        probeAsync: probeAsync,
         releaseGroupReleases: releaseGroupReleases,
         releaseIdForAlbumAsync: releaseIdForAlbumAsync,
         normalizeReleaseId: normalizeReleaseId,

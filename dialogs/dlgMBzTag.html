@@ -213,6 +213,11 @@
             <label data-id="summary" class="padding fill mbzInfo" data-localize>Reading the release from MusicBrainz...</label>
             <div class="button mbzButton" data-id="btnRetry" data-localize
                 title="Read the release from MusicBrainz again, and this release group's releases with it.">Retry</div>
+            <!-- A diagnostic, not a lookup: three small requests that say
+                 whether the service is answering, so a release that failed can
+                 be told from a service that failed without guessing at it. -->
+            <div class="button mbzButton" data-id="btnProbe" data-localize
+                title="Ask MusicBrainz three times whether it is answering right now. Nothing is written.">Test MusicBrainz</div>
         </div>
         <label data-id="warning" class="mbzWarning" style="display: none;" data-localize></label>
 

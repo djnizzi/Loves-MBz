@@ -243,7 +243,19 @@ about half a minute. The optional release-group lookup that exists for
 field nobody is waiting for. While that retry waits, the window's summary says
 *MusicBrainz did not answer; trying again…* (or *…is busy; trying again…*), and
 the line it replaced is put back when the retry lands or the queue gives up — a
-retry never leaves the window looking hung. The parsed release is
+retry never leaves the window looking hung.
+
+**Test MusicBrainz.** The window's top row carries a probe beside **Retry**:
+three requests to one artist, spaced by the queue, each with the 8-second
+patience and never retried — a probe that retried would measure its own retry.
+A 404 counts as an answer, because the question is whether the service replies,
+not whether it knows that ID. The verdict lands on the footer line: *answering:
+3 of 3, 0.2–0.4 s*, *answering slowly*, *up but busy: 1 of 3 answered, and 2
+said busy*, *did not answer: 0 of 3 answered, and 3 stayed silent*, or *could
+not be reached at all*. Slow means a median over 2 s. Nothing is written and the
+loaded album is untouched: the probe exists so a release that failed can be told
+from a service that is down before a reader spends another half-minute on
+**Retry**. The parsed release is
 cached by ID for the session, so opening the same album again does not call the
 API. When the lookup
 still fails, the window says why. **Retry** sits beside the summary at all

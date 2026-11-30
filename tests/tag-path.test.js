@@ -1524,7 +1524,9 @@ global.app = {
             send() {
                 const outcome = outcomes[Math.min(sent, outcomes.length - 1)];
                 sent++;
-                gapClock += 5000;
+                // Enough to cover the queue's 1.1 s spacing without waiting, and
+                // small enough to still read as a quick answer to the probe.
+                gapClock += 1500;
                 patience.push(this.timeout);
 
                 setTimeout(() => {
@@ -1596,6 +1598,49 @@ global.app = {
     assert.strictEqual(busy.sends(), 2, 'a busy response retries on its own schedule');
     assert.deepStrictEqual(busyEvents, ['busy', 'resumed'],
         'a busy retry is announced too');
+
+    /* ---- the probe: is the service answering, or is this release bad? ---- */
+
+    assert.match(fetchSource, /var PROBE_ATTEMPTS = 3;/,
+        'the probe must ask three times rather than trust one answer');
+    assert.match(fetchSource, /var PROBE_SLOW_MS = 2000;/,
+        'the probe needs a line between quick and slow');
+    assert.match(fetchSource, /sendAsync\(PROBE_URL, FIRST_TIMEOUT_MS\)/,
+        'a probe measures the impatient patience, and never the retry\'s');
+    assert.match(dialogCode, /btnProbe: qid\('btnProbe'\)/,
+        'the window must find the probe button');
+    assert.match(read('dialogs/dlgMBzTag.html'), /data-id="btnProbe"/,
+        'the page must ship the probe button');
+    assert.match(dialogCode, /UI\.btnProbe, 'click', probeMusicBrainz/,
+        'the button must run the probe');
+
+    const probeHealthy = scriptedFetch(['ok', 'ok', 'ok']);
+    const probeHealthyResult = await openWindow().probeAsync();
+
+    assert.strictEqual(probeHealthy.sends(), 3, 'the probe must send three requests');
+    assert.deepStrictEqual(probeHealthy.patience(), [8000, 8000, 8000],
+        'a probe never waits twenty seconds for one answer');
+    assert.strictEqual(probeHealthyResult.verdict, 'healthy',
+        'three quick answers with a fast median is a healthy service');
+    assert.strictEqual(probeHealthyResult.answered, 3);
+    assert.deepStrictEqual(probeHealthyResult.counts, {});
+
+    const probeBusy = scriptedFetch(['busy']);
+    const probeBusyResult = await openWindow().probeAsync();
+
+    assert.strictEqual(probeBusy.sends(), 3,
+        'the probe must not retry: three requests, no more');
+    assert.strictEqual(probeBusyResult.verdict, 'busy');
+    assert.deepStrictEqual(probeBusyResult.counts, { busy: 3 },
+        'the verdict must say what the requests actually said');
+
+    const probeDead = scriptedFetch(['silent']);
+    const probeSilentResult = await openWindow().probeAsync();
+
+    assert.strictEqual(probeDead.sends(), 3, 'a silent service still gets three asks');
+    assert.strictEqual(probeSilentResult.verdict, 'silent');
+    assert.strictEqual(probeSilentResult.answered, 0);
+    assert.deepStrictEqual(probeSilentResult.counts, { timeout: 3 });
 
     Date.now = savedNow;
     global.XMLHttpRequest = workingXhr;

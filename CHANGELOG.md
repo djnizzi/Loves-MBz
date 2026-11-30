@@ -26,6 +26,12 @@ waiting for. One attempt, then the release is shown without it.
 reads *MusicBrainz did not answer; trying again…* (or *…is busy; trying
 again…*). The line it replaced is put back when the retry lands or the queue
 gives up, so nothing is left saying "trying again" after it has stopped.
+- **Test MusicBrainz says whose fault it is.** A button beside **Retry** sends
+three small requests, spaced like every other one and never retried, and writes
+the verdict on the footer line: answering (with the seconds), answering slowly,
+up but busy, staying silent, or unreachable. A release that fails can then be
+told from a service that is down before spending another half-minute on
+**Retry**. Nothing is written and the loaded album is untouched.
 - **The lookup cache is the real comfort.** An album read in the last 30 minutes
 opens without a request at all, so a window that already worked keeps working
 through an outage.
