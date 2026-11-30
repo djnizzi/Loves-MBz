@@ -690,9 +690,16 @@
      * this computer's DNS is confused, a proxy dropped it, or the browser
      * refused the cross-origin call, and no XHR field tells them apart. Asking
      * a second host run by the same people separates the two that matter: if it
-     * answers, the site is down; if it does not, the trip there is.
+     * answers, their end is refusing us; if it does not, the trip there is.
+     *
+     * The endpoint has to allow cross-origin XHR, or the browser manufactures
+     * the very `status 0` this is meant to diagnose. The site's front pages —
+     * `https://coverartarchive.org/` and `https://musicbrainz.org/` — send no
+     * `Access-Control-Allow-Origin`, while the CAA API sends `*`. So this asks
+     * for a release that does not exist: the answer is a constant 404, cheap
+     * and cacheable, and any status at all proves the trip.
      */
-    var CONTROL_URL = 'https://coverartarchive.org/';
+    var CONTROL_URL = 'https://coverartarchive.org/release/00000000-0000-0000-0000-000000000000';
 
     async function probeOnceAsync(url) {
         var started = now();
@@ -769,10 +776,14 @@
 
             control = elsewhere.code;
 
-            // Any answer — 200, 404, even 503 — proves something on the
-            // internet reached this computer. Only a connection with no
-            // status at all means the machine is the one that cannot get out.
-            if (control === 'ok' || control === 'busy') verdict = 'site-down';
+            // Any answer that crossed the wire — the constant 404, a 500, even
+            // a body that is not JSON — proves the trip works; so does a
+            // timeout, which means a connection was opened and held. Only
+            // `network` leaves it in doubt, because that is also what the
+            // browser reports for a call it blocked itself.
+            if (control !== 'network' && control !== 'timeout' && control !== 'cancelled') {
+                verdict = 'site-down';
+            }
         }
 
         return {

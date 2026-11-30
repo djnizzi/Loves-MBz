@@ -1543,8 +1543,12 @@ global.app = {
                     }
 
                     this.readyState = 4;
-                    this.status = outcome === 'busy' ? 503 : 200;
-                    this.responseText = outcome === 'busy' ? '' : releaseBodyFor(this.url);
+                    this.status = outcome === 'busy' ? 503
+                        : outcome === 'notfound' ? 404
+                            : 200;
+                    this.responseText = outcome === 'busy' || outcome === 'notfound'
+                        ? ''
+                        : releaseBodyFor(this.url);
                     if (this.onreadystatechange) this.onreadystatechange();
                 }, 0);
             }
@@ -1663,8 +1667,11 @@ global.app = {
         'a silent service is not a failed connection, so no control is asked');
 
     // Status 0 does not say who refused, so a fifth answer decides it.
-    assert.match(fetchSource, /var CONTROL_URL = 'https:\/\/coverartarchive\.org\/';/,
-        'the control must be a host the site does not control the refusal with');
+    // A control on a page without `Access-Control-Allow-Origin` would be
+    // blocked by the browser and read as `network` — the exact false negative
+    // it exists to rule out — so it must be the CAA API path, not the site root.
+    assert.match(fetchSource, /var CONTROL_URL = 'https:\/\/coverartarchive\.org\/release\/[0-9a-f-]{36}';/,
+        'the control must be an endpoint that allows cross-origin XHR');
 
     const probeSite = scriptedFetch(['down', 'down', 'down', 'ok']);
     const probeSiteResult = await openWindow().probeAsync();
@@ -1674,6 +1681,23 @@ global.app = {
     assert.strictEqual(probeSiteResult.verdict, 'site-down',
         'if the control host answers, the site is down, not the machine');
     assert.strictEqual(probeSiteResult.control, 'ok');
+
+    // The real control asks for a release that does not exist, so the answer to
+    // expect is the 404 — an answer all the same.
+    const probeControl404 = scriptedFetch(['down', 'down', 'down', 'notfound']);
+    const probeControl404Result = await openWindow().probeAsync();
+
+    assert.strictEqual(probeControl404Result.verdict, 'site-down',
+        'a 404 from the control is an answer, not a failed trip');
+    assert.strictEqual(probeControl404Result.control, 'ok');
+
+    // A control that never answers proves nothing about the trip.
+    const probeControlDead = scriptedFetch(['down', 'down', 'down', 'silent']);
+    const probeControlDeadResult = await openWindow().probeAsync();
+
+    assert.strictEqual(probeControlDeadResult.verdict, 'unreachable',
+        'a silent control must not be reported as the site refusing');
+    assert.strictEqual(probeControlDeadResult.control, 'timeout');
 
     const probeNowhere = scriptedFetch(['down']);
     const probeNowhereResult = await openWindow().probeAsync();

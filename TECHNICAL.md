@@ -262,10 +262,19 @@ A request that fails without an HTTP status (`status 0`, what the reader sees as
 "failed to connect") says only that no answer came back. The site refusing, a
 broken resolver, a dropping proxy and the browser refusing the call all look
 identical, and no XHR field separates them — so the sentence must not either.
-When nothing at all reached MusicBrainz the probe makes one more request to
-`https://coverartarchive.org/`, run by the same people: an answer there means the
-site is down, and no answer there means the trip is. That control is asked once,
-only in this case. The parsed release is
+When nothing at all reached MusicBrainz the probe makes one more request to the
+CAA API, `https://coverartarchive.org/release/<all-zero MBID>` (run by the same
+people): an answer there means their end is refusing the add-on, and no answer
+there means the trip is. Any status counts, including the constant 404 the
+all-zero ID earns, and so does a timeout — that means a connection was opened
+and held. Only `network` leaves it in doubt.
+
+The endpoint matters as much as the host. The site's front pages,
+`https://coverartarchive.org/` and `https://musicbrainz.org/`, send no
+`Access-Control-Allow-Origin`, so a call from the dialog's own origin would be
+blocked by Chromium and reported as `status 0` — the exact symptom the control
+exists to rule out. The CAA API sends `*` (measured on a 404). That control is
+asked once, only in this case. The parsed release is
 cached by ID for the session, so opening the same album again does not call the
 API. When the lookup
 still fails, the window says why. **Retry** sits beside the summary at all
