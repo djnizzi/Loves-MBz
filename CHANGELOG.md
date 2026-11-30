@@ -30,8 +30,8 @@ gives up, so nothing is left saying "trying again" after it has stopped.
 three small requests, spaced like every other one and never retried, and writes
 the verdict on the footer line: answering (with the seconds), answering slowly,
 up but busy, staying silent, or connections failing — and in that last case one
-more request to coverartarchive.org says whether the site is down or nothing at
-all gets through from here. A release that fails can then be told from a service
+more request to coverartarchive.org says whether their end is refusing the
+add-on's requests or nothing at all gets through from here. A release that fails can then be told from a service
 that is down before spending another half-minute on **Retry**. Nothing is
 written and the loaded album is untouched.
 - **The lookup cache is the real comfort.** An album read in the last 30 minutes

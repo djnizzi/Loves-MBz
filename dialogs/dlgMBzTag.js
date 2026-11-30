@@ -27,7 +27,7 @@ var ADDON_VERSION = '0.7.3';
 var BUILD_CHANNEL = 'rc3';   // '' for a release build
 
 /* Filled in by tools/build-mmip.js; empty when the dialog runs from source. */
-var BUILD_TIME = '2026-11-30 14:34';
+var BUILD_TIME = '2026-11-30 14:35';
 
 /* Restored whenever a release finally loads, so an error note does not linger. */
 var DEFAULT_NOTE = _('Nothing is written until Apply. Closing the window writes nothing.');
@@ -792,10 +792,13 @@ function init(params) {
                 answered, total, probeFailureText(result.counts));
         }
 
-        // The site answered somewhere else, so the connection is fine: nothing
-        // here for the reader to fix, which "check your connection" got wrong.
+        // The control host answered, so the connection is fine: nothing here
+        // for the reader to fix, which "check your connection" got wrong. It
+        // does not say the whole site is down — their front page can answer
+        // while the web service refuses — so the sentence claims only what was
+        // measured.
         if (result.verdict === 'site-down') {
-            return _('musicbrainz.org is refusing connections, but coverartarchive.org — run by the same people — answered. The site is down, not this computer. Try again later.');
+            return _('musicbrainz.org is not answering the add-on\'s requests, but coverartarchive.org — run by the same people — answered. That puts the problem at their end, not this computer. Try again later.');
         }
 
         // Nothing answered, so every attempt failed to connect: there is no

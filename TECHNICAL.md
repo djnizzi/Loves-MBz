@@ -252,9 +252,9 @@ A 404 counts as an answer, because the question is whether the service replies,
 not whether it knows that ID. The verdict lands on the footer line: *answering:
 3 of 3, 0.2–0.4 s*, *answering slowly*, *up but busy: 1 of 3 answered, and 2
 said busy*, *did not answer: 0 of 3 answered, and 3 stayed silent*, or, when
-connections fail, one of two: *the site is down, not this computer*, and *could
-not be reached* — the site, this computer's DNS, or a proxy, without naming
-which. Slow means a median over 2 s. Nothing is written and the loaded album is
+connections fail, one of two: *not answering the add-on, not this computer*, and
+*could not be reached* — the site, this computer's DNS, or a proxy, without
+naming which. Slow means a median over 2 s. Nothing is written and the loaded album is
 untouched: the probe exists so a release that failed can be told from a service
 that is down before a reader spends another half-minute on **Retry**.
 
