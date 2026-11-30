@@ -211,13 +211,15 @@
             <div class="button mbzButton mbzStep mbzHidden" data-id="btnNextTrack" data-localize
                 title="Select the next track in the list.">Next</div>
             <label data-id="summary" class="padding fill mbzInfo" data-localize>Reading the release from MusicBrainz...</label>
-            <div class="button mbzButton" data-id="btnRetry" data-localize
-                title="Read the release from MusicBrainz again, and this release group's releases with it.">Retry</div>
             <!-- A diagnostic, not a lookup: three small requests that say
                  whether the service is answering, so a release that failed can
-                 be told from a service that failed without guessing at it. -->
+                 be told from a service that failed without guessing at it. It
+                 sits before Retry, so the retry stays at the row's right edge
+                 beside the sentence it answers. -->
             <div class="button mbzButton" data-id="btnProbe" data-localize
                 title="Ask MusicBrainz three times whether it is answering right now. Nothing is written.">Test MusicBrainz</div>
+            <div class="button mbzButton" data-id="btnRetry" data-localize
+                title="Read the release from MusicBrainz again, and this release group's releases with it.">Retry</div>
         </div>
         <label data-id="warning" class="mbzWarning" style="display: none;" data-localize></label>
 
