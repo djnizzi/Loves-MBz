@@ -667,6 +667,38 @@ squeezed, and the listener that crashed MediaMonkey on close is gone. Tagged
 - [ ] Test the package in MediaMonkey: the three tabs in order, the empty-tab
       note, and closing MediaMonkey with the window open.
 
+### 0.7.3 — a silent MusicBrainz: fail fast, retry once
+
+Cut as a hotfix while the service was failing in use. Measured from the machine
+the add-on runs on: five requests, one silent for 20 s, one answered in 12.9 s,
+three in 0.13 s; an hour later every request hung and IPv6 had no route at all.
+The client cannot fix their edge, but it can stop making the wait worse than
+the failure.
+
+- **A timeout is a busy response.** The queue catches it, waits the same 2 s
+  backoff, and asks once more. An exhausted retry rethrows the timeout, so the
+  window never claims a busy server it never heard from.
+- **Eight seconds, then twenty.** The first attempt is impatient and the retry
+  is patient: a dead server costs about 30 s instead of 42, while a slow one
+  still gets a full chance. A request that is merely slow was measured at
+  12.9 s, so the retry's 20 s covers it.
+- **The optional release-group request gets one attempt.** It exists for
+  `discogs_url`, not for the release, so it must not double an outage.
+- **The window says it is trying again**, on the summary the load already
+  wrote, and puts that line back when the retry lands or the queue gives up.
+- [x] `mbzFetch.js`: `FIRST_TIMEOUT_MS`/`RETRY_TIMEOUT_MS`, the timeout catch,
+      `setRetryHandler`, `attempts: 1` for the optional request.
+- [x] `dialogs/dlgMBzTag.js`: `watchRetries()`, installed once per open.
+- [x] `tests/tag-path.test.js`: silence → answer, always-silent, busy → answer,
+      and the per-attempt patience.
+- [x] `TECHNICAL.md` and the changelog describe it; the test build reads
+      0.7.3-rc1 in the footer and in the package name.
+- [ ] Test the rc package in MediaMonkey: a normal album, the "trying again"
+      line during a stall, and an album read in the last half hour opening with
+      no request at all.
+- [ ] Drop the channel for release: `BUILD_CHANNEL = ''`, `LovesMBz.mmip`,
+      tag `v0.7.3`, package on the GitHub release.
+
 ## 0.8.0 — general UI revision (TBD)
 
 Placeholder: the scope is not set yet. It takes what UI-ROADMAP has left after
@@ -677,47 +709,371 @@ theme pass — and it is where the audit's "rendered screens have not been
 captured" stops being true.
 
 To settle before it is numbered: one revision or the remaining phases in order;
-cover art in the header (3.3); a filter for large selections (3.4); copy depth
-(3.5); and the open questions in UI-ROADMAP's *Decisions needed* that 0.7.1
-still leaves — a confirmation sheet above a threshold, and whether a close
-window may guard unsaved edits. The All/None control (3.2) is partly answered
-by the tag set and only needs the per-scope counts.
+a filter for large selections (3.4); copy depth (3.5); and the open questions
+in UI-ROADMAP's *Decisions needed* that 0.7.1 still leaves — a confirmation
+sheet above a threshold, and whether a close window may guard unsaved edits.
+The All/None control (3.2) is partly answered by the tag set and only needs the
+per-scope counts. Cover art left this list: UI 3.3 is scoped into 0.9.0 and
+lands there as a tab, not in the header.
 
 ## 0.9.0 — cover art
 
-Not scoped yet; the shape is already visible in what the lookup returns.
+Scoped 2026-11-30 against the
+[Cover Art Archive API](https://musicbrainz.org/doc/Cover_Art_Archive/API).
+The release lookup already says whether artwork exists; the images themselves
+come from a second host, with its own URLs, its own failures and its own
+storage model in MediaMonkey. The user decides **per size** whether a size is
+written into the tag or saved beside the files, and under which file name; that
+is configured once in the configuration page and again, in context, in the
+window's fourth tab. When the selection's files sit in more than one folder the
+window proposes one — the most frequent path — and offers the others.
 
-- **What MusicBrainz reports is free.** `cover-art-archive` arrives in every
-  release lookup (`artwork`, `front`, `back`, `count`, `darkened`) and the
-  add-on currently reads none of it. That is enough to say whether artwork
-  exists without another request — see the field table in
-  [TECHNICAL.md](TECHNICAL.md#the-release-response-field-by-field).
-- **The images themselves are another service.** The Cover Art Archive
-  (`coverartarchive.org`, backed by archive.org) is a different host with its
-  own rate limits and its own failure modes, so it goes behind the same queue
-  and `User-Agent` as the release lookup, and its errors are reported as its
-  own, not as MusicBrainz ones.
-- **Two separate jobs.** Show the front cover in the window so the release in
-  hand is obvious at a glance (UI-ROADMAP 3.3, which is where the header work
-  already sits), and write artwork into the library or the files, which is the
-  larger half and needs its own decision.
-- **Artwork is not a tag.** MediaMonkey keeps artwork as its own record, so
-  whatever writes it does **not** go through `mbzApply.applySelectionAsync` —
-  the one write path in `AGENTS.md` stays the only writer of tags and native
-  fields. Nothing may silently replace existing artwork: a release that
-  already has a cover keeps it unless the user says otherwise.
-- Open questions to settle before this is numbered: write to the file or to
-  the library row; front only, or every image the archive holds; which size
-  and quality; what the window shows when the archive has nothing or is
-  unreachable; and whether a download is cached the way parsed releases are
-  (0.7.0's shared cache is the obvious place for the *availability*, not the
-  bytes).
+### What the two services give us
 
-Checklist, once the questions above are answered:
+- **MusicBrainz says whether there is art, for free.** `cover-art-archive`
+  arrives in every release lookup with `artwork`, `front`, `back`, `count` and
+  `darkened`; the add-on currently reads none of it (see the field table in
+  [TECHNICAL.md](TECHNICAL.md#the-release-response-field-by-field)).
+  `artwork: false` is the gate: no request to the archive at all, and the tab
+  says MusicBrainz reports no cover art for this release. `front: false` is
+  **not** a gate — it is a community choice that can lag the archive — so a
+  release with `artwork: true` is still asked, and the tab answers "3 images,
+  none marked front" when that is what came back.
+- **The archive holds the images.** `GET https://coverartarchive.org/release/{mbid}/`
+  answers with a 307 to an `index.json`, then
+  `{"images": [...], "release": "..."}`. Each image carries `types`,
+  `front`/`back`, `approved`, `comment`, `edit`, `id`, the original `image`
+  URL and `thumbnails` for `250`, `500` and `1200` (`small`/`large` are
+  deprecated aliases for 250/500). There is no other size: a thumbnail is one
+  of those three, and the original is whatever was uploaded — often a PNG and
+  often several megabytes.
+- **Pending art is not offered.** Only `approved` images are considered; an
+  image still awaiting votes is not the cover the community accepted.
+- **A thumbnail can 404 while the image exists.** MusicBrainz documents a
+  backlog in thumbnail derivation, so a size the index lists may still fail.
+  That is a normal step, not an error: the next larger size is used, then the
+  original, and the tab names the size actually written ("500 unavailable,
+  wrote 1200").
+- **No key, and no rate limit documented.** The archive states there is no
+  rate limiting today, and the redirect lands on archive.org. This add-on
+  still sends one request at a time, spaced like the release lookup, because a
+  documented absence is not a promise.
+- **404 means no art** for that release (or a release the archive does not
+  know); **503** means the archive is busy or throttling. Both are reported as
+  the archive's own failures, never as MusicBrainz ones.
 
-- [ ] The window's header shows the front cover, or says the archive has none.
-- [ ] Artwork writes are a separate, confirmed path outside the tag write path.
-- [ ] One request at a time, spaced and attributed like every other request.
+### The setting: a destination and a name per size
+
+`lovesMBzCoverArt`, JSON text like the field set, because MediaMonkey's
+`getValue` hands back only scalars. Each size carries where it goes and, when
+that is the folder, the name it is saved under:
+
+```json
+{ "version": 1,
+  "sizes": {
+    "250": { "where": "off",    "name": "cover-250" },
+    "500": { "where": "tag",    "name": "cover-500" },
+    "1200": { "where": "folder", "name": "folder" },
+    "original": { "where": "off", "name": "cover-original" }
+  } }
+```
+
+- **Three answers per size: `off`, `tag`, `folder`.** No `both`: two sizes
+  already express "one in the tag, one beside the files", and a fourth value
+  doubles the paths through the write for a case the size list covers. One
+  sentence on the configuration page says so.
+- **Defaults: 500 into the tag, the rest off**, with the default names
+  `cover-250`, `cover-500`, `cover-1200` and `cover-original`. The names are
+  distinct so that turning a second size on cannot silently share a file with
+  the first. That baseline is the one image a player almost always needs, and it
+  changes nothing until someone presses a button.
+- **The name is per size, and it is a file name, not a path.** `folder.jpg` for
+  the 1200 and `cover.jpg` for the 500 is a normal pair, and they sit side by
+  side in the folder the window picks — which is the point of naming them per
+  size. A name that carries an extension is used as typed; one without gets the
+  image's own (`.jpg` for a thumbnail, the original's own type otherwise). A
+  name with a separator, a drive letter or `..` is refused and the size keeps
+  its default: the folder is chosen in the window, never typed into a name.
+- **Two folder sizes with the same name collide**, and the configuration page
+  says so while they are equal ("500 and 1200 both write cover.jpg"). The
+  window writes the first and refuses the second for that Apply rather than
+  letting it overwrite the first file, and names both in its status line.
+- **`original` is labelled as what it is** — "Original (may be a large PNG)" —
+  because a 4 MB PNG inside twelve MP3 tags is a surprise nobody wants after
+  the fact.
+- **Replacing existing artwork is not a setting.** It is a tick in the window,
+  beside the line that says what the library already has, and it is never
+  remembered: turning a size on must not mean "overwrite my covers from now
+  on".
+- Read and written only by `mbzArt.readCoverSetting` / `writeCoverSetting`. A
+  missing setting, another version, an unknown size or an unknown destination
+  falls back to the defaults one value at a time. The configuration page keeps
+  the same rule in full (it cannot load the add-on's modules) and the guard
+  holds it to the engine fixture for fixture, exactly like the field set.
+
+### The configuration page
+
+A third group under the field groups, **Cover art**, drawn from
+`mbzArt.coverSizes()` which the packager writes into `config.html` as
+`data-covers` — the same mechanism as `data-fields`, so the page still carries
+no list of its own:
+
+| Size | Where it goes | File name |
+|---|---|---|
+| Small (250 px) | Off / Into the tag / Into the album folder | `cover-250` |
+| Medium (500 px) | … | `cover-500` |
+| Large (1200 px) | … | `cover-1200` |
+| Original | … | `cover-original` |
+
+plus a sentence naming the consequences: *Each size is written once per album.
+Two sizes into the tag means two front images in every file; two folder sizes
+with the same name share one file, and the window then writes only the first.*
+The destination row uses the host's `Dropdown` when it initialises and a plain
+`<select>` when it does not, and the name an `Edit` (a plain text input when the
+host will not make one), the way `checkbox()` already falls back. A name is
+checked where it is typed — trimmed, no separator, no drive letter, no `..` — and
+a rejected one keeps the default instead of being saved. The name field is
+inert for a size that does not go to the folder, though it keeps its value for
+when it does. The page saves the three settings it owns (the field set, the
+toolbar button, cover art) and nothing else.
+
+### The window's fourth tab
+
+**Cover art**, appended after **Tags vs. Library** — the tab the setting is read
+back on, so the window and the configuration page cannot disagree. It holds:
+
+1. **The cover itself**, from the 250 thumbnail (or the smallest size the
+   setting leaves on), with its resolution, and one line naming what the
+   library already has: *Library: 1 front cover, 600×600, in the tag*, from the
+   first selected track's `loadCoverListAsync()`.
+2. **A row per size the setting leaves on** — size, destination, the name it
+   will be saved under, the resolution the archive actually holds, and a tick
+   that decides *this* write. The setting decides what is offered; ticking
+   touches no setting, the rule the field table already follows. A size left
+   `off` has no row. The name is editable here for this Apply, the way the
+   folder is; the setting that supplies the default is written by the
+   configuration page alone.
+3. **The folder**, when any offered size goes to the folder. The tab counts the
+   folders the selection's files sit in and pre-selects the most frequent path,
+   naming it with its count — *C:\Music\Abbey Road — 12 of 15 tracks* — with the
+   others in a dropdown beside it, each with its own count. A tie goes to the
+   folder the selection reaches first, so the proposal is stable and never
+   depends on map order. A selection in a single folder has nothing to choose
+   and the line only names it. The folder is a property of the selection, not a
+   setting: it is proposed again on the next window, from the next selection.
+4. **A "Replace the front cover the library already has" tick**, shown only
+   when there is one, and never remembered.
+5. **Save cover art**, and its own status line.
+
+**A name typed in the tab is for that window.** It applies to the press of
+**Save cover art** in front of it and is gone when the window closes: the
+configuration page is the only place a name is stored, exactly as it is the only
+place the field set is written. A note under the rows says so — *these names
+apply to this window; set them for every album in Tools → Addons → Configure* —
+rather than leaving the reader to discover it on the next album. Nothing in the
+tab writes `lovesMBzCoverArt`, and the guard fails if it starts to.
+
+The preview is not a second download: the file fetched for it is the file a
+write of the same size uses, and every download is deleted when the window
+closes.
+
+The tab always says something: no artwork reported, artwork with no front, a
+size the archive does not have, the archive unreachable (with **Try again** in
+the tab, which disturbs no tags), and "every size is off in the configuration"
+with a pointer to **Tools → Addons → Configure**.
+
+**Two buttons, not one Apply.** Tags and artwork are different records with
+different failure modes, and `AGENTS.md` keeps them apart on purpose. The window
+keeps **Apply** for tags and gives artwork **Save cover art**, each with its own
+result line; neither runs the other's work.
+
+### What a write does
+
+`mbzArt.applyCoverAsync(plan, choices)` is the artwork's one write path, beside
+`applySelectionAsync` rather than inside it:
+
+1. **Download once per size per window** with
+   `app.utils.getTempFilePathAsync()` and
+   `app.utils.web.getURLContentAsync(url, { filePath, headers })` — the host's
+   own download, given our `User-Agent`, so no image bytes pass through the
+   dialog's JavaScript. One file per size, however many tracks are written.
+2. **Into the tag:** `track.addCoverAsync(file)` adds the cover to the track's
+   cover list; the cover is then held in the tag (`cover.coverStorage === 0`),
+   moved there with `cover.move2TagAsync()` when the host's global Image
+   Location setting put it in the folder instead, and the track is committed
+   with `commitAsync()`. A format that cannot hold an image
+   (`utils.canFileStoreImages(path)` is false — WAV, some APE) is reported as
+   skipped for that destination; it is never quietly written somewhere else.
+3. **Into the folder:** the cover is placed with
+   `cover.saveToFileFolder(folder, name, true)` — the folder the tab proposed
+   (or the one picked there) and that size's own name. `checkExistence` keeps an
+   existing file, and every selected track gets the cover row pointing at it, so
+   a track in another folder references that one file instead of growing a
+   second copy. Two folder sizes that resolve to the same file name: the first
+   is written, the second is refused and both are named.
+4. **Nothing is replaced by default.** A track whose cover list already holds a
+   front cover is skipped and counted unless the replace tick is set — the same
+   rule as the field table's "already matches" rows.
+5. **Per track, per size, failures kept apart**, like `applySelectionAsync`: one
+   unreadable file is reported and the rest still commit. The status line is one
+   sentence per destination:
+   *Wrote 500 into the tag on 12 tracks. Wrote 1200 into the album folder as
+   cover.jpg. Kept the library's cover on 3. 1 skipped (WAV cannot hold an
+   image). 0 failed.*
+
+### Files outside the library
+
+The window already opens on a selection MediaMonkey has no album row for — the
+`tagOnly` scope, resolved by album name, with the ID field reading **Load** —
+and the Cover art tab needs no special case for it. The release it loaded is the
+source of the art; the size rows, their names, the folder line and **Save cover
+art** behave exactly as they do for a library album; and the destinations are
+the file's own: the embedded tag (`addCoverAsync` → `move2TagAsync` →
+`commitAsync`) or the folder the file sits in.
+
+What changes is what must **not** be touched. There is no album row, so no
+artwork call may reach one: covers are written per selected track — the add-on
+never calls `applyCovers2AlbumAsync`, which would put one track's cover list
+over the whole album — and nothing in `mbzArt.js` writes `Albums` or `Artists`
+or calls `setAlbumGuidAsync`. Each selected track's own cover list is the only
+record written. The line above the rows says *these files are not in the
+library* instead of claiming a cover the library does not have, and a format
+that cannot hold an image (WAV) is offered the folder alone, with the reason,
+rather than a tag row that would only be skipped.
+
+The folder is proposed by the same `track.path` rule, so two folders among the
+selected files are two entries with their counts, exactly as for an album.
+
+### Requests and cache
+
+- **One at a time, spaced, attributed.** `mbzFetch` exports its queue
+  (`enqueueAsync`), its spacing (`awaitSlotAsync`) and its `User-Agent`, so the
+  archive goes through the same serialized queue as MusicBrainz and no call site
+  can bypass the spacing. Cancellation follows the window's `_cleanUpCalled`,
+  as the release lookup does.
+- **The index is cached; the bytes are not.** The parsed archive index joins the
+  shared main-window cache under `covers`, with the same 30-minute life and a
+  cap of 8, and `CACHE_VERSION` moves to 2 so an older store is emptied rather
+  than read. Image bytes are never held: a size is downloaded into a temp file,
+  used, and deleted when the window closes. Caching megabytes in the session
+  store or in `%TEMP%` would need an eviction policy this add-on has no place
+  for.
+- **A failed archive request never blocks the tags.** The release, the fields
+  and Apply work exactly as before when coverartarchive.org is unreachable; the
+  tab says so in its own words.
+
+### What changes
+
+- **`mbzArt.js` (new)** — the archive index, image choice, the size fallback,
+  the setting and its defaults, `coverSizes()`, `proposeFolder(tracks)` (the
+  folders of `track.path`, most frequent first, ties in selection order),
+  `fileNameFor(size, name)`, the temp-file download and `applyCoverAsync`. It
+  reads no release itself: the window hands it the loaded release and the plan.
+- **`mbzFetch.js`** — exports `enqueueAsync`, `awaitSlotAsync` and `userAgent`;
+  the cache gains a `covers` bag and version 2.
+- **`dialogs/dlgMBzTag.js`** — the fourth panel and the builder that draws it
+  when the installed page has none (like the catalogue card), the preview, the
+  per-size name fields, the folder line, the ticks, the replace tick, the
+  button, the status line and the temp-file cleanup on close. `buildHostTabs`
+  grows from three tabs to four.
+- **`dialogs/dlgMBzTag.html`** — a `panelCover` mount point and the page note.
+- **`config.js` / `config.html`** — the Cover art group with its per-size name
+  fields, `data-covers`, and the third setting in `save`.
+- **`tools/build-mmip.js`** — writes `data-covers` from `mbzArt.coverSizes()`
+  beside `data-fields`, packages `mbzArt.js`, and runs the new guard beside the
+  old one.
+- **`AGENTS.md`** — the second write path, named and bounded: artwork is written
+  only by `mbzArt.applyCoverAsync`, only through MediaMonkey's own cover API,
+  and never by anything on the tag path; `applySelectionAsync` stays the only
+  writer of tags and native fields.
+- **`tests/tag-path.test.js`** — four tabs, the new panel, the fourth button in
+  the fallback bar; the old three-tab assertion is changed deliberately.
+- **`tests/cover-path.test.js` (new)** — below.
+- **`TECHNICAL.md`, `README.md`, `CHANGELOG.md`, `info.json`** — the archive
+  section, the setting, the tab, the release entry, 0.9.0.
+
+### The guard
+
+`tests/cover-path.test.js`, run by the packager beside the existing one:
+
+- the index parser: the approved front image wins, a pending image never does,
+  `small`/`large` read as 250/500, and a missing thumbnail steps up to the next
+  size and then to the original;
+- the gate: `cover-art-archive.artwork === false` makes zero requests, and
+  `front === false` alone does not;
+- the setting: defaults, round trip, another version, an unknown size, an
+  unknown destination and a name that is not a file name each fall back, and an
+  empty map is kept as the user's answer;
+- the split: `mbzApply.js` contains no cover call and no `coverartarchive`
+  reference; `mbzArt.js` writes no native field and no `ExtendedTags`, and its
+  only `commitAsync` follows a cover call;
+- the page: `data-covers` matches `coverSizes()`, and the panel's save writes
+  exactly the stored destinations, never every size off;
+- the window: four tabs in order, the cover panel mapped to the fourth, and the
+  page's panel order;
+- the folder proposal: the most frequent directory wins, a tie goes to the
+  folder the selection reaches first, a single folder offers no choice, and a
+  track with no path on disk is ignored;
+- the names: a typed extension is kept, a missing one is added from the image
+  type, a separator or `..` falls back to the default, and two folder sizes with
+  one name write only the first;
+- the scope: `mbzArt.js` writes no `Albums` or `Artists` row, never calls
+  `applyCovers2AlbumAsync` or `setAlbumGuidAsync`, and the tab writes no cover
+  setting — so a `tagOnly` file gets its art in its own tag or folder and the
+  library rows are untouched.
+
+### Checklist
+
+- [ ] `mbzArt.js`: index, image choice, size fallback, the setting, the download
+      and the write, with the archive's errors as its own.
+- [ ] `mbzFetch.js`: the shared queue, spacing and `User-Agent` exported; the
+      `covers` cache bag; `CACHE_VERSION` 2.
+- [ ] The fourth tab: preview, rows, replace tick, **Save cover art**, status
+      line, and the drawn fallback panel for an installed page that has none.
+- [ ] The folder line: proposed from the selection with its count, the other
+      folders offered beside it, and a single-folder album naming its folder
+      without a control.
+- [ ] The per-size name fields in the tab and on the configuration page, the
+      validation where the name is typed, the collision sentence in both
+      places, and the note that a name typed in the tab is not remembered.
+- [ ] Files outside the library: cover art lands in the file's tag or beside it,
+      the folder is proposed from their own paths, and the album and artist rows
+      are untouched.
+- [ ] The preview file is reused by the write, and temp files are deleted when
+      the window closes and when another release is loaded.
+- [ ] The configuration page's Cover art group: four sizes, a destination and a
+      name each, `data-covers`, and nothing saved when the list fails to draw.
+- [ ] `tests/cover-path.test.js` written, `tests/tag-path.test.js` updated to
+      four tabs, and the packager runs both.
+- [ ] `AGENTS.md`, `TECHNICAL.md` and `README.md` describe the second write path
+      and the setting; `info.json` and the changelog at release, test builds on
+      rc channels because the cover API cannot be unit-tested.
+- [ ] Open the window on a release with front art: the preview draws, one size
+      lands with `coverStorage === 0`, another lands in the folder as
+      `cover.jpg`, and the library's cover is kept until replace is ticked.
+- [ ] Open it on a release with `artwork: false`, on one with art but no front,
+      and with the archive blocked: three different sentences, no request
+      storm, and an unchanged Apply.
+- [ ] Test in MediaMonkey on WAV and on MP3, and on a two-folder album: the
+      skipped formats are reported, the proposed folder is the one holding most
+      of the selection, and the file lands only there.
+
+### Not in 0.9.0
+
+- Back covers, booklets, medium images, and a picker for the archive's other
+  images: the front is the cover, and the other types are counted in the tab.
+- Resizing, cropping or converting: a size is what the archive holds.
+- Artwork for a release group with no front image, or from another provider.
+- Writing one file into every folder the selection spans: the window proposes
+  one folder and writes there, so a two-folder album gets artwork where the user
+  chose it rather than a copy in each.
+- A free folder browser: the choices are the folders the selection already
+  occupies, so nobody types a path into the dialog.
+- Writing art automatically on every Apply: the button is the confirmation.
+- Artwork from the **MusicBrainz IDs…** dialog, the track-list columns or the
+  main add-on window.
+- The general UI revision (0.8.0): this release changes no existing tab beyond
+  adding the fourth.
 
 ## Nice to have
 

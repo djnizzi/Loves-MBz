@@ -298,10 +298,12 @@ Goal: the window still works when there is a lot to read.
   subtitle. With 12 native and 18 tag fields, unticking one by one is the
   slowest part of a careful apply.
 
-### 3.3 Album context in the header · S
-- Cover art would make the right release obvious at a glance, but it needs a
-  new Cover Art Archive request and caching, so it belongs here, not in Phase 1.
-  Until then, show the release's track count and medium count next to the date.
+### 3.3 Album context · S
+- **Scoped into 0.9.0, as a tab rather than the header.** Cover art needs a
+  Cover Art Archive request and caching, so it was never a Phase 1 item; it
+  lands as the window's fourth tab (**Cover art**), where the preview, the
+  per-size choices and the write sit together. The release line keeps the track
+  and medium counts next to the date — the tab does not replace it.
 
 ### 3.4 Larger selections · M
 - For a long tag list or 1000-row IDs table, add a filter box and sticky section
