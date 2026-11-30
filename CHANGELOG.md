@@ -4,6 +4,37 @@ All notable changes to Loves MBz, newest first. Version numbers match
 `info.json` and the git tags. A test build names its channel in the window
 footer and in the package, because `info.json` must stay three numbers.
 
+## 0.7.3 "Hold the Line" (2026-11-30)
+
+A day the service went quiet. MusicBrainz began stalling instead of answering:
+requests sat silent until their timeout, and because a timeout was a failure
+rather than a busy answer, one silence ended the lookup. Most windows failed on
+a release the API could still serve seconds later.
+
+- **A silence is retried once, like a busy server.** The queue catches a
+timeout, waits the same 2 seconds a `503` gets, and asks again. It does not
+invent a busy server it never heard from: when the retry fails too, the error is
+the timeout, not "MusicBrainz is busy".
+- **The first attempt is impatient, the retry is not.** Eight seconds, then the
+full twenty. A request that has said nothing by eight seconds is usually not
+going to; one that is merely slow still gets the patience it needs. A dead
+server costs about half a minute instead of forty-two seconds.
+- **The optional Discogs lookup gets no retry.** It only adds `discogs_url`, and
+a second silence there would spend another twenty seconds on a field nobody is
+waiting for. One attempt, then the release is shown without it.
+- **The window says it is trying again.** While the retry waits, the summary
+reads *MusicBrainz did not answer; trying again…* (or *…is busy; trying
+again…*). The line it replaced is put back when the retry lands or the queue
+gives up, so nothing is left saying "trying again" after it has stopped.
+- **The lookup cache is the real comfort.** An album read in the last 30 minutes
+opens without a request at all, so a window that already worked keeps working
+through an outage.
+
+The guard drives the queue against scripted responses: a silence then an answer
+loads the release in two requests (8 s, then 20 s), a server that never answers
+fails after two with the timeout itself, and a busy answer still retries on its
+own budget.
+
 ## 0.7.2 "Looking Good" (2026-11-29)
 
 Readability of the window, and two things Track Properties has: the album is

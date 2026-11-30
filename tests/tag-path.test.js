@@ -1472,6 +1472,135 @@ global.app = {
     Date.now = realNow;
 
     /* ---------------------------------------------------------------------- *
+     * A silent MusicBrainz is retried once, and the window is told
+     * ---------------------------------------------------------------------- */
+
+    // The web service stalls: one request sits silent for its whole timeout and
+    // the next answers in 130 ms. A silence is a busy server that has not said
+    // so, so it takes the busy path — the same backoff, one bounded retry, and
+    // the window told before the wait. Three attempts at the full timeout would
+    // hold the window for a minute to say what one retry usually fixes.
+    assert.match(fetchSource, /var MAX_TIMEOUT_ATTEMPTS = 2;/,
+        'a silence must cost one more attempt, not two');
+    assert.match(fetchSource, /e\.mbzCode !== 'timeout'/,
+        'the queue must catch the silence instead of failing the lookup on it');
+    assert.match(fetchSource, /setRetryHandler: function \(handler\)/,
+        'the queue must let the window hear about a retry');
+    assert.match(dialogCode, /function watchRetries\(\)/,
+        'the window must install that listener');
+    assert.match(dialogCode, /trying again/,
+        'the window must say that it is trying again');
+    assert.match(dialogCode, /\n\s+watchRetries\(\);/,
+        'the listener must be installed when the window opens');
+
+    // A request that has said nothing after eight seconds is usually not going
+    // to; the retry still gets the full twenty. Two full attempts would be
+    // forty-two seconds of nothing on a dead server.
+    assert.match(fetchSource, /var FIRST_TIMEOUT_MS = 8000;/,
+        'the first attempt must give up early');
+    assert.match(fetchSource, /var RETRY_TIMEOUT_MS = 20000;/,
+        'the retry must still wait long enough for a slow server');
+    assert.match(fetchSource, /attempt === 1 \? FIRST_TIMEOUT_MS : RETRY_TIMEOUT_MS/,
+        'each attempt must get its own patience');
+    assert.match(fetchSource, /fetchJsonWithRetriesAsync\(url, \{ attempts: 1 \}\)/,
+        'the optional Discogs lookup must not spend a retry');
+
+    // The request itself advances time, so the queue's own 1.1 s spacing costs
+    // nothing here; only the real backoff is waited for.
+    const savedNow = Date.now;
+    let gapClock = 1800000000000;
+    Date.now = () => gapClock;
+
+    const workingXhr = global.XMLHttpRequest;
+
+    function scriptedFetch(outcomes) {
+        let sent = 0;
+        const patience = [];
+
+        global.XMLHttpRequest = class ScriptedXhr {
+            open(method, url) { this.url = url; }
+            setRequestHeader() {}
+            abort() {}
+            send() {
+                const outcome = outcomes[Math.min(sent, outcomes.length - 1)];
+                sent++;
+                gapClock += 5000;
+                patience.push(this.timeout);
+
+                setTimeout(() => {
+                    if (outcome === 'silent') {
+                        if (this.ontimeout) this.ontimeout();
+                        return;
+                    }
+
+                    this.readyState = 4;
+                    this.status = outcome === 'busy' ? 503 : 200;
+                    this.responseText = outcome === 'busy' ? '' : releaseBodyFor(this.url);
+                    if (this.onreadystatechange) this.onreadystatechange();
+                }, 0);
+            }
+        };
+
+        return { sends: () => sent, patience: () => patience.slice() };
+    }
+
+    // One silence, then an answer: the release loads, and the window is told the
+    // retry started and that it landed.
+    const silenceEvents = [];
+    const silence = scriptedFetch(['silent', 'ok']);
+    const silenceWindow = openWindow();
+    silenceWindow.setRetryHandler((event) => silenceEvents.push(event.reason));
+
+    const silentReleaseId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+    const afterSilence = await silenceWindow.fetchReleaseAsync(silentReleaseId);
+
+    assert.strictEqual(afterSilence.id, silentReleaseId,
+        'a release must load after one silence');
+    assert.strictEqual(silence.sends(), 2, 'one silence must cost one more attempt');
+    assert.deepStrictEqual(silence.patience(), [8000, 20000],
+        'the first attempt fails fast, and the retry gets the full patience');
+    assert.deepStrictEqual(silenceEvents, ['timeout', 'resumed'],
+        'the retry is announced, then the line it replaced is restored');
+
+    // A server that never answers: two attempts, then the timeout itself is the
+    // error — not a busy server, and not a third attempt.
+    const deadEvents = [];
+    const dead = scriptedFetch(['silent']);
+    const deadWindow = openWindow();
+    deadWindow.setRetryHandler((event) => deadEvents.push(event.reason));
+
+    let silenceError = null;
+    try {
+        await deadWindow.fetchReleaseAsync('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb');
+    } catch (error) {
+        silenceError = error;
+    }
+
+    assert.ok(silenceError, 'a server that never answers must not resolve');
+    assert.strictEqual(silenceError.mbzCode, 'timeout',
+        'the failure stays a timeout, not a busy server');
+    assert.strictEqual(dead.sends(), 2, 'two attempts, then the window is told');
+    assert.deepStrictEqual(deadEvents, ['timeout', 'gave-up'],
+        'the announcement is withdrawn before the real error is reported');
+
+    // Busy responses keep their own budget and are announced the same way.
+    const busyEvents = [];
+    const busy = scriptedFetch(['busy', 'ok']);
+    const busyWindow = openWindow();
+    busyWindow.setRetryHandler((event) => busyEvents.push(event.reason));
+
+    const busyReleaseId = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+    const afterBusy = await busyWindow.fetchReleaseAsync(busyReleaseId);
+
+    assert.strictEqual(afterBusy.id, busyReleaseId, 'a busy answer is still retried');
+    assert.strictEqual(busy.sends(), 2, 'a busy response retries on its own schedule');
+    assert.deepStrictEqual(busyEvents, ['busy', 'resumed'],
+        'a busy retry is announced too');
+
+    Date.now = savedNow;
+    global.XMLHttpRequest = workingXhr;
+
+    /* ---------------------------------------------------------------------- *
      * 0.7.2: a library row with no release ID falls back to the tracks' tag
      * ---------------------------------------------------------------------- */
 

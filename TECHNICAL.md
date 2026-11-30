@@ -232,8 +232,20 @@ write an ID from that search. There is no API search by artist or album name,
 no AcoustID and no disc-ID lookup, so the add-on cannot pick the wrong release.
 No API key is needed: the add-on identifies itself with a `User-Agent` and
 keeps requests at least 1.1 s apart. A busy server (`503`/`429`) is retried
-twice with a growing delay, and the parsed release is cached by ID for the
-session, so opening the same album again does not call the API. When the lookup
+twice with a growing delay, and a request that never answers is retried once
+the same way: the service sometimes sits silent through a whole timeout and
+answers on the next try, so a silence takes the busy path rather than failing
+the lookup on the first one. The first attempt waits 8 s and the retry the full
+20 s — a request that has said nothing by eight seconds is usually not going to,
+and one that is merely slow still gets its chance — so a dead server costs
+about half a minute. The optional release-group lookup that exists for
+`discogs_url` makes one attempt only: an outage must not be paid twice for a
+field nobody is waiting for. While that retry waits, the window's summary says
+*MusicBrainz did not answer; trying again…* (or *…is busy; trying again…*), and
+the line it replaced is put back when the retry lands or the queue gives up — a
+retry never leaves the window looking hung. The parsed release is
+cached by ID for the session, so opening the same album again does not call the
+API. When the lookup
 still fails, the window says why. **Retry** sits beside the summary at all
 times — not only after a failure — and repeats the lookup in place, so the tag
 edits and every other value in the window stay; it then re-reads the release
@@ -845,7 +857,12 @@ and the 0.4.x invariants (`discNumberInt`, no `SCRIPT`). The contract is in
   an ID.
 - **The window reports that MusicBrainz is busy** — three requests in a row
   were answered with `503`/`429`. Wait a moment and press **Retry** in the
-  window: it repeats the lookup in place, so your tag edits stay. When the
+  window: it repeats the lookup in place, so your tag edits stay.
+- **The window says MusicBrainz did not answer** — the request sat silent for
+  its 8-second first attempt and for the 20-second retry. Nothing was written;
+  press **Retry**, which repeats the lookup in place so your tag edits stay.
+  An album read in the last 30 minutes opens without a request at all, so a
+  window that already worked keeps working while the service is down. When the
   album release ID points at a release MusicBrainz does not have, the message
   says so; **Retry** is there but cannot help — correct the ID or clear it and
   search.

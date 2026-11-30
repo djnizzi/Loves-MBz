@@ -21,13 +21,13 @@ localRequirejs('mbzMbgid');
  * The build this window belongs to, shown in the footer. Keep it equal to
  * info.json: tests/tag-path.test.js fails when the two disagree.
  * MediaMonkey only accepts a three-number manifest version, so a test build
- * carries its channel separately and reads as 0.7.2-rc3 in the footer.
+ * carries its channel separately and reads as 0.7.3-rc1 in the footer.
  */
-var ADDON_VERSION = '0.7.2';
-var BUILD_CHANNEL = '';   // '' for a release build
+var ADDON_VERSION = '0.7.3';
+var BUILD_CHANNEL = 'rc1';   // '' for a release build
 
 /* Filled in by tools/build-mmip.js; empty when the dialog runs from source. */
-var BUILD_TIME = '2026-11-29 12:50';
+var BUILD_TIME = '2026-11-30 13:22';
 
 /* Restored whenever a release finally loads, so an error note does not linger. */
 var DEFAULT_NOTE = _('Nothing is written until Apply. Closing the window writes nothing.');
@@ -3887,6 +3887,46 @@ function init(params) {
 
     if (UI.btnRetry) UI.btnRetry.title = _('Look the release up again without closing the window.');
 
+    /**
+     * The queue retries a silent or busy MusicBrainz; this is the line that
+     * says so, on the summary the load already wrote to. The line it replaced
+     * is put back when the retry lands or when the queue gives up, so the
+     * window never keeps saying "trying again" after it has stopped.
+     *
+     * A background request (the release group card) sets and restores the same
+     * line for its own retry; the release load that follows replaces it either
+     * way. Nothing here writes a track.
+     */
+    function watchRetries() {
+        if (!fetch || typeof fetch.setRetryHandler !== 'function') return;
+
+        var notice = null;
+
+        fetch.setRetryHandler(function (event) {
+            if (window._cleanUpCalled || !event) return;
+
+            if (event.reason === 'resumed' || event.reason === 'gave-up') {
+                if (notice === null) return;
+
+                setSummary(notice.text, notice.info);
+                notice = null;
+                return;
+            }
+
+            if (notice === null) {
+                notice = {
+                    text: UI.summary ? UI.summary.textContent : '',
+                    info: !UI.summary || !UI.summary.classList
+                        || UI.summary.classList.contains('mbzInfo')
+                };
+            }
+
+            setSummary(event.reason === 'busy'
+                ? _('MusicBrainz is busy; trying again...')
+                : _('MusicBrainz did not answer; trying again...'), true);
+        });
+    }
+
     ensureGroupCard();
     ensureStepButtons();
     ensureTabs();
@@ -3894,6 +3934,7 @@ function init(params) {
     pinCardSpacing();
     pinPanelPadding();
     italicizeInfo();
+    watchRetries();
     resetView();
 
     if (UI.btnSearch) window.localListen(UI.btnSearch, 'click', openSearch);

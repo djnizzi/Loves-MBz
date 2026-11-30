@@ -11,6 +11,11 @@
  * User-Agent and no more than one request per second per client. Both live
  * here, behind a serialized queue, so no caller can bypass them.
  *
+ * The service also stalls: a request can sit silent for its whole timeout and
+ * then answer on the next try. A silence is therefore retried like a busy
+ * response — one bounded retry, with the same backoff — and the window is told
+ * before each wait so it can say it is trying again instead of looking hung.
+ *
  * A `release/{mbid}` lookup asks for the release and its artist credits,
  * labels, recordings, release groups, media, disc IDs, ISRCs and
  * recording/work relationships. When that release has no Discogs URL, one
@@ -36,8 +41,10 @@
     var INCLUDE = 'artist-credits+labels+recordings+release-groups+media+discids' +
         '+isrcs+url-rels+recording-level-rels+work-rels+work-level-rels+artist-rels';
     var MIN_INTERVAL_MS = 1100;     // the API allows one request per second
-    var REQUEST_TIMEOUT_MS = 20000;
+    var FIRST_TIMEOUT_MS = 8000;    // a request that is silent by now is not answering
+    var RETRY_TIMEOUT_MS = 20000;   // the one retry gets the full patience
     var MAX_ATTEMPTS = 3;
+    var MAX_TIMEOUT_ATTEMPTS = 2;   // a silence costs one more attempt, not two
     var RETRY_DELAY_MS = 2000;
 
     var GUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -269,7 +276,7 @@
         return normalizeReleaseId(res.fields.getValue(0));
     }
 
-    function requestOnce(url) {
+    function requestOnce(url, timeoutMs) {
         return new Promise(function (resolve, reject) {
             var xhr = new XMLHttpRequest();
             var finished = false;
@@ -278,7 +285,7 @@
                 finished = true;
                 try { xhr.abort(); } catch (e) {}
                 reject(makeError(_('MusicBrainz did not answer in time.'), 'timeout'));
-            }, REQUEST_TIMEOUT_MS + 2000);
+            }, timeoutMs + 2000);
 
             function stopTimer() {
                 if (!timer) return;
@@ -296,7 +303,7 @@
             xhr.open('GET', url, true);
             xhr.setRequestHeader('User-Agent', USER_AGENT);
             xhr.setRequestHeader('Accept', 'application/json');
-            xhr.timeout = REQUEST_TIMEOUT_MS;
+            xhr.timeout = timeoutMs;
 
             xhr.onreadystatechange = function () {
                 if (xhr.readyState !== 4 || finished) return;
@@ -341,7 +348,7 @@
     }
 
     /** Sends one request, keeping the API's one-per-second spacing. */
-    async function sendAsync(url) {
+    async function sendAsync(url, timeoutMs) {
         if (window._cleanUpCalled) throw makeError(_('Cancelled.'), 'cancelled');
 
         var waitMs = MIN_INTERVAL_MS - (now() - lastRequestAt);
@@ -352,7 +359,7 @@
 
         if (window._cleanUpCalled) throw makeError(_('Cancelled.'), 'cancelled');
 
-        var text = await requestOnce(url);
+        var text = await requestOnce(url, timeoutMs);
         if (text === null) return null;
 
         try {
@@ -362,20 +369,90 @@
         }
     }
 
-    /** One JSON request, retrying only the API's busy responses. */
-    async function fetchJsonWithRetriesAsync(url) {
+    /*
+     * Who to tell when a request is retried. The window installs one so the
+     * reader sees "trying again" rather than a window that has stopped; the
+     * queue stays usable without one, and a handler that throws cannot cost a
+     * request.
+     */
+    var retryHandler = null;
+
+    function reportRetry(reason, attempt, of, delayMs) {
+        if (!retryHandler) return;
+
+        try {
+            retryHandler({ reason: reason, attempt: attempt, of: of, delayMs: delayMs });
+        } catch (e) {
+            // A notice must never break the queue.
+        }
+    }
+
+    /**
+     * One JSON request, retrying the API's busy responses and one silence.
+     *
+     * A timeout is a busy server that has not said so, so it takes the busy
+     * path: the same backoff, one announcement before the wait, and one report
+     * when the retry lands or the queue gives up.
+     *
+     * The first attempt is impatient and the retry is patient: eight seconds,
+     * then the full twenty. A request that has said nothing by eight seconds is
+     * usually not going to, and between the two a dead server costs about half
+     * a minute instead of the forty-two two full attempts would.
+     *
+     * Busy responses keep their three attempts and still resolve to null, which
+     * the callers turn into their own message; an exhausted timeout rethrows its
+     * own error, because "did not answer in time" is the truth and "busy" is
+     * not.
+     *
+     * @param {string} url
+     * @param {{attempts?: number}} [options] `attempts: 1` is for an optional
+     *        request, whose absence must not spend a retry.
+     */
+    async function fetchJsonWithRetriesAsync(url, options) {
+        var opts = options || {};
+        var attempts = opts.attempts > 0
+            ? Math.min(opts.attempts, MAX_ATTEMPTS)
+            : MAX_ATTEMPTS;
         var delay = RETRY_DELAY_MS;
+        var timeouts = 0;
+        var retried = false;
 
-        for (var attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
-            var data = await sendAsync(url);
-            if (data) return data;
+        for (var attempt = 1; attempt <= attempts; attempt++) {
+            var data = null;
 
-            if (attempt < MAX_ATTEMPTS) {
+            try {
+                data = await sendAsync(url,
+                    attempt === 1 ? FIRST_TIMEOUT_MS : RETRY_TIMEOUT_MS);
+            } catch (e) {
+                if (!e || e.mbzCode !== 'timeout') throw e;
+
+                timeouts++;
+                if (timeouts >= MAX_TIMEOUT_ATTEMPTS || attempt >= attempts) {
+                    if (retried) reportRetry('gave-up', attempt, attempts, 0);
+                    throw e;
+                }
+
+                retried = true;
+                reportRetry('timeout', attempt, attempts, delay);
+                await wait(delay);
+                delay *= 2;
+                continue;
+            }
+
+            if (data) {
+                if (retried) reportRetry('resumed', attempt, attempts, 0);
+                return data;
+            }
+
+            if (attempt < attempts) {
+                retried = true;
+                reportRetry('busy', attempt, attempts, delay);
                 await wait(delay);
                 delay *= 2;
             }
         }
 
+        if (retried) reportRetry('gave-up', attempts, attempts, 0);
         return null;
     }
 
@@ -401,7 +478,7 @@
             '?inc=url-rels&fmt=json';
 
         try {
-            var data = await fetchJsonWithRetriesAsync(url);
+            var data = await fetchJsonWithRetriesAsync(url, { attempts: 1 });
             if (data && Array.isArray(data.relations)) group.relations = data.relations;
         } catch (e) {
             // Discogs is optional metadata. A failed group lookup must not hide
@@ -647,6 +724,9 @@
         normalizeReleaseId: normalizeReleaseId,
         normalizeGuid: normalizeGuid,
         discogsUrls: discogsUrls,
+        setRetryHandler: function (handler) {
+            retryHandler = typeof handler === 'function' ? handler : null;
+        },
         clearCache: function () {
             cache.clear();
             groupCache.clear();
