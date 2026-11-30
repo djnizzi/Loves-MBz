@@ -735,9 +735,9 @@
             verdict = times[Math.floor((times.length - 1) / 2)] > PROBE_SLOW_MS
                 ? 'slow'
                 : 'healthy';
-        } else if (!answered && !Object.keys(counts).some(function (code) {
-            return code !== 'network';
-        })) {
+        } else if (counts.network === attempts.length) {
+            // Every attempt failed before the request left this machine; a
+            // silent service is a different answer, with its own sentence.
             verdict = 'unreachable';
         } else if (counts.busy) {
             verdict = 'busy';

@@ -27,7 +27,7 @@ var ADDON_VERSION = '0.7.3';
 var BUILD_CHANNEL = 'rc2';   // '' for a release build
 
 /* Filled in by tools/build-mmip.js; empty when the dialog runs from source. */
-var BUILD_TIME = '2026-11-30 14:29';
+var BUILD_TIME = '2026-11-30 14:32';
 
 /* Restored whenever a release finally loads, so an error note does not linger. */
 var DEFAULT_NOTE = _('Nothing is written until Apply. Closing the window writes nothing.');
@@ -752,13 +752,15 @@ function init(params) {
 
     /** "2 said busy, 1 stayed silent" — what failed, in the reader's words. */
     function probeFailureText(counts) {
+        // One entry per code the engine can report. A code outside this map is
+        // printed as itself, which is what a cancelled probe gets: the window
+        // is closing, so nobody reads it.
         var phrases = {
             busy: _('said busy'),
             timeout: _('stayed silent'),
             network: _('could not connect'),
             http: _('answered with an error'),
-            'bad-response': _('answered with something that is not JSON'),
-            'bad-json': _('answered with something that is not JSON')
+            'bad-response': _('answered with something that is not JSON')
         };
         var parts = [];
 
@@ -790,9 +792,11 @@ function init(params) {
                 answered, total, probeFailureText(result.counts));
         }
 
+        // Unreachable means nothing answered, so every attempt failed to
+        // connect: there is no second count to print.
         if (result.verdict === 'unreachable') {
-            return sprintf(_('musicbrainz.org could not be reached at all: %s of %s failed to connect. Check the connection, or a proxy or firewall between this computer and the site.'),
-                total - answered, total);
+            return sprintf(_('musicbrainz.org could not be reached at all: all %s attempts failed to connect. Check the connection, or a proxy or firewall between this computer and the site.'),
+                total);
         }
 
         return sprintf(_('MusicBrainz did not answer: %s of %s answered, and %s. Nothing in the window needs fixing — the albums you opened in the last half hour still open from the cache.'),

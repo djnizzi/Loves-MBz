@@ -1614,6 +1614,17 @@ global.app = {
     assert.match(dialogCode, /UI\.btnProbe, 'click', probeMusicBrainz/,
         'the button must run the probe');
 
+    // One phrase per code the engine can report, and none for a code nothing
+    // raises: `bad-json` outlived the parse failure being named `bad-response`.
+    const phraseBlock = (dialogCode.match(/var phrases = \{([\s\S]*?)\};/) || [])[1] || '';
+    const phraseKeys = Array.from(phraseBlock.matchAll(/(?:'([a-z-]+)'|([a-z-]+))\s*:/g))
+        .map((match) => match[1] || match[2])
+        .sort();
+
+    assert.deepStrictEqual(phraseKeys,
+        ['bad-response', 'busy', 'http', 'network', 'timeout'],
+        'the probe\'s words must match the codes the engine raises, and nothing else');
+
     const probeHealthy = scriptedFetch(['ok', 'ok', 'ok']);
     const probeHealthyResult = await openWindow().probeAsync();
 
