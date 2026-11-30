@@ -1530,6 +1530,13 @@ global.app = {
                 patience.push(this.timeout);
 
                 setTimeout(() => {
+                    if (outcome === 'down') {
+                        // What a failed connection looks like: no status at all.
+                        this.status = 0;
+                        if (this.onerror) this.onerror();
+                        return;
+                    }
+
                     if (outcome === 'silent') {
                         if (this.ontimeout) this.ontimeout();
                         return;
@@ -1605,7 +1612,7 @@ global.app = {
         'the probe must ask three times rather than trust one answer');
     assert.match(fetchSource, /var PROBE_SLOW_MS = 2000;/,
         'the probe needs a line between quick and slow');
-    assert.match(fetchSource, /sendAsync\(PROBE_URL, FIRST_TIMEOUT_MS\)/,
+    assert.match(fetchSource, /sendAsync\(url, FIRST_TIMEOUT_MS\)/,
         'a probe measures the impatient patience, and never the retry\'s');
     assert.match(dialogCode, /btnProbe: qid\('btnProbe'\)/,
         'the window must find the probe button');
@@ -1652,6 +1659,30 @@ global.app = {
     assert.strictEqual(probeSilentResult.verdict, 'silent');
     assert.strictEqual(probeSilentResult.answered, 0);
     assert.deepStrictEqual(probeSilentResult.counts, { timeout: 3 });
+    assert.strictEqual(probeSilentResult.control, '',
+        'a silent service is not a failed connection, so no control is asked');
+
+    // Status 0 does not say who refused, so a fifth answer decides it.
+    assert.match(fetchSource, /var CONTROL_URL = 'https:\/\/coverartarchive\.org\/';/,
+        'the control must be a host the site does not control the refusal with');
+
+    const probeSite = scriptedFetch(['down', 'down', 'down', 'ok']);
+    const probeSiteResult = await openWindow().probeAsync();
+
+    assert.strictEqual(probeSite.sends(), 4,
+        'three failed connections, then one control request');
+    assert.strictEqual(probeSiteResult.verdict, 'site-down',
+        'if the control host answers, the site is down, not the machine');
+    assert.strictEqual(probeSiteResult.control, 'ok');
+
+    const probeNowhere = scriptedFetch(['down']);
+    const probeNowhereResult = await openWindow().probeAsync();
+
+    assert.strictEqual(probeNowhere.sends(), 4,
+        'the control runs once, not once per failed attempt');
+    assert.strictEqual(probeNowhereResult.verdict, 'unreachable',
+        'no answer from either host names no culprit');
+    assert.strictEqual(probeNowhereResult.control, 'network');
 
     Date.now = savedNow;
     global.XMLHttpRequest = workingXhr;

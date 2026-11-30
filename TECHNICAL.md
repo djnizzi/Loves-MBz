@@ -251,11 +251,21 @@ patience and never retried — a probe that retried would measure its own retry.
 A 404 counts as an answer, because the question is whether the service replies,
 not whether it knows that ID. The verdict lands on the footer line: *answering:
 3 of 3, 0.2–0.4 s*, *answering slowly*, *up but busy: 1 of 3 answered, and 2
-said busy*, *did not answer: 0 of 3 answered, and 3 stayed silent*, or *could
-not be reached at all*. Slow means a median over 2 s. Nothing is written and the
-loaded album is untouched: the probe exists so a release that failed can be told
-from a service that is down before a reader spends another half-minute on
-**Retry**. The parsed release is
+said busy*, *did not answer: 0 of 3 answered, and 3 stayed silent*, or, when
+connections fail, one of two: *the site is down, not this computer*, and *could
+not be reached* — the site, this computer's DNS, or a proxy, without naming
+which. Slow means a median over 2 s. Nothing is written and the loaded album is
+untouched: the probe exists so a release that failed can be told from a service
+that is down before a reader spends another half-minute on **Retry**.
+
+A request that fails without an HTTP status (`status 0`, what the reader sees as
+"failed to connect") says only that no answer came back. The site refusing, a
+broken resolver, a dropping proxy and the browser refusing the call all look
+identical, and no XHR field separates them — so the sentence must not either.
+When nothing at all reached MusicBrainz the probe makes one more request to
+`https://coverartarchive.org/`, run by the same people: an answer there means the
+site is down, and no answer there means the trip is. That control is asked once,
+only in this case. The parsed release is
 cached by ID for the session, so opening the same album again does not call the
 API. When the lookup
 still fails, the window says why. **Retry** sits beside the summary at all

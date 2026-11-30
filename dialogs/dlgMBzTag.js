@@ -21,13 +21,13 @@ localRequirejs('mbzMbgid');
  * The build this window belongs to, shown in the footer. Keep it equal to
  * info.json: tests/tag-path.test.js fails when the two disagree.
  * MediaMonkey only accepts a three-number manifest version, so a test build
- * carries its channel separately and reads as 0.7.3-rc2 in the footer.
+ * carries its channel separately and reads as 0.7.3-rc3 in the footer.
  */
 var ADDON_VERSION = '0.7.3';
-var BUILD_CHANNEL = 'rc2';   // '' for a release build
+var BUILD_CHANNEL = 'rc3';   // '' for a release build
 
 /* Filled in by tools/build-mmip.js; empty when the dialog runs from source. */
-var BUILD_TIME = '2026-11-30 14:32';
+var BUILD_TIME = '2026-11-30 14:34';
 
 /* Restored whenever a release finally loads, so an error note does not linger. */
 var DEFAULT_NOTE = _('Nothing is written until Apply. Closing the window writes nothing.');
@@ -792,10 +792,17 @@ function init(params) {
                 answered, total, probeFailureText(result.counts));
         }
 
-        // Unreachable means nothing answered, so every attempt failed to
-        // connect: there is no second count to print.
+        // The site answered somewhere else, so the connection is fine: nothing
+        // here for the reader to fix, which "check your connection" got wrong.
+        if (result.verdict === 'site-down') {
+            return _('musicbrainz.org is refusing connections, but coverartarchive.org — run by the same people — answered. The site is down, not this computer. Try again later.');
+        }
+
+        // Nothing answered, so every attempt failed to connect: there is no
+        // second count to print. A status of 0 does not say who refused — the
+        // site, the DNS in front of it, or a proxy — so the sentence must not.
         if (result.verdict === 'unreachable') {
-            return sprintf(_('musicbrainz.org could not be reached at all: all %s attempts failed to connect. Check the connection, or a proxy or firewall between this computer and the site.'),
+            return sprintf(_('musicbrainz.org could not be reached: all %s attempts failed to connect, and coverartarchive.org did not answer either. That can be the site, this computer\'s DNS, or a proxy or firewall between them. Try again later — the albums you opened in the last half hour still open from the cache.'),
                 total);
         }
 

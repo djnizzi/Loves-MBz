@@ -689,8 +689,11 @@ the failure.
 - **A Test MusicBrainz button** sits beside Retry: three requests to one
   artist, spaced by the queue, each with the 8-second patience and no retry. It
   reports answering (with the seconds), slow (median over 2 s), busy, silent or
-  unreachable on the footer line, so a bad release can be told from a bad
-  service before another Retry. A 404 counts as an answer; nothing is written.
+  connections failing on the footer line, so a bad release can be told from a
+  bad service before another Retry. A 404 counts as an answer; nothing is
+  written. A failed connection has no HTTP status to read, so one control
+  request to coverartarchive.org separates the site being down from nothing
+  getting through at all — the sentence names both rather than blaming the PC.
 - [x] `mbzFetch.js`: `FIRST_TIMEOUT_MS`/`RETRY_TIMEOUT_MS`, the timeout catch,
       `setRetryHandler`, `attempts: 1` for the optional request, `probeAsync`.
 - [x] `dialogs/dlgMBzTag.html` and `.js`: the `btnProbe` button, `probeReport`

@@ -681,11 +681,24 @@
     var PROBE_ATTEMPTS = 3;
     var PROBE_SLOW_MS = 2000;
 
-    async function probeOnceAsync() {
+    /*
+     * The control host, asked only when nothing at all reached MusicBrainz.
+     *
+     * A request that fails with no HTTP status of its own — `status 0`, what
+     * the reader sees as "failed to connect" — says only that no answer came
+     * back. It is the same outcome whether MusicBrainz refused the connection,
+     * this computer's DNS is confused, a proxy dropped it, or the browser
+     * refused the cross-origin call, and no XHR field tells them apart. Asking
+     * a second host run by the same people separates the two that matter: if it
+     * answers, the site is down; if it does not, the trip there is.
+     */
+    var CONTROL_URL = 'https://coverartarchive.org/';
+
+    async function probeOnceAsync(url) {
         var started = now();
 
         try {
-            var data = await sendAsync(PROBE_URL, FIRST_TIMEOUT_MS);
+            var data = await sendAsync(url, FIRST_TIMEOUT_MS);
 
             // A null answer is a 503/429: the service spoke, and said busy.
             return { code: data === null ? 'busy' : 'ok', ms: now() - started };
@@ -715,7 +728,9 @@
 
             // One job per attempt: a lookup the reader queues meanwhile then
             // waits for one request, not for the whole probe.
-            attempts.push(await enqueueAsync(probeOnceAsync));
+            attempts.push(await enqueueAsync(function () {
+                return probeOnceAsync(PROBE_URL);
+            }));
         }
 
         var times = attempts
@@ -745,10 +760,26 @@
             verdict = 'silent';
         }
 
+        var control = '';
+
+        if (verdict === 'unreachable') {
+            var elsewhere = await enqueueAsync(function () {
+                return probeOnceAsync(CONTROL_URL);
+            });
+
+            control = elsewhere.code;
+
+            // Any answer — 200, 404, even 503 — proves something on the
+            // internet reached this computer. Only a connection with no
+            // status at all means the machine is the one that cannot get out.
+            if (control === 'ok' || control === 'busy') verdict = 'site-down';
+        }
+
         return {
             verdict: verdict,
             attempts: attempts,
             counts: counts,
+            control: control,
             answered: answered,
             fastest: answered ? times[0] : 0,
             slowest: answered ? times[times.length - 1] : 0,
