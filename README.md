@@ -84,14 +84,26 @@ button in MediaMonkey's toolbar. It works on one album at a time.
   artist row, with no question asked — the ID is the one you just chose or the
   window just read. The tag itself is never written by that button; Apply writes
   the release's tags.
+- **A silence is retried once.** MusicBrainz sometimes stops answering instead
+  of saying it is busy, so a request that times out is asked once more after the
+  same 2-second wait, and the summary line says *MusicBrainz did not answer;
+  trying again…* while it waits. The first attempt waits 8 seconds and the
+  retry the full 20: a dead server costs about half a minute instead of 42
+  seconds, and a merely slow one still gets its chance.
+- **Test MusicBrainz tells you whether to press Retry at all.** The button in
+  the window's top row, before **Retry**, sends three small requests and writes
+  the verdict on the footer line: answering (with the seconds), answering
+  slowly, up but busy, staying silent, or — when connections fail — whether it
+  is their end refusing the add-on or nothing getting through from here. It
+  writes nothing and leaves the loaded album alone.
 - **Honest when it cannot help.** An album with no release ID gets a **Search
   MusicBrainz** button instead of a guess: there is no search by artist or
   album name, no AcoustID and no disc-ID lookup, so the add-on cannot pick the
   wrong release for you. A busy server, a timeout or a bad ID is reported with
   **Retry** where retrying can help.
 - **No API key, one album at a time.** It identifies itself to MusicBrainz,
-  keeps requests at least 1.1 s apart, caches the parsed release for the
-  session, and writes fields, extended tags and one commit per track inside a
+  keeps requests at least 1.1 s apart, caches the parsed release for half an
+  hour, and writes fields, extended tags and one commit per track inside a
   single apply — a failing track is reported while the rest still commit.
 
 While it reads or writes, the window shows it is busy: a small ring turns beside
@@ -116,7 +128,8 @@ album or artist behind the selected track. Right-click a track — or use
 release group or artist page on musicbrainz.org.
 
 Current version: **0.7.3**. A test build names its channel (for
-example `0.7.3-rc1`) in the window footer and in the package.
+example `0.7.3-rc1`) in the window footer and in the package, so two builds of
+the same number can be told apart.
 
 ---
 

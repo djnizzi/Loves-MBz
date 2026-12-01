@@ -692,8 +692,11 @@ the failure.
   connections failing on the footer line, so a bad release can be told from a
   bad service before another Retry. A 404 counts as an answer; nothing is
   written. A failed connection has no HTTP status to read, so one control
-  request to coverartarchive.org separates the site being down from nothing
-  getting through at all — the sentence names both rather than blaming the PC.
+  request to the CAA API at coverartarchive.org — the release path that sends
+  `Access-Control-Allow-Origin: *`, not the front page, which sends none and
+  would be blocked into the same status 0 — separates their end refusing the
+  add-on from nothing getting through at all. The sentence names both rather
+  than blaming the PC.
 - [x] `mbzFetch.js`: `FIRST_TIMEOUT_MS`/`RETRY_TIMEOUT_MS`, the timeout catch,
       `setRetryHandler`, `attempts: 1` for the optional request, `probeAsync`.
 - [x] `dialogs/dlgMBzTag.html` and `.js`: the `btnProbe` button, `probeReport`
@@ -701,12 +704,13 @@ the failure.
 - [x] `dialogs/dlgMBzTag.js`: `watchRetries()`, installed once per open.
 - [x] `tests/tag-path.test.js`: silence → answer, always-silent, busy → answer,
       the per-attempt patience, and the probe's three verdicts.
-- [x] `TECHNICAL.md` and the changelog describe it; the test build reads
-      0.7.3-rc1 in the footer and in the package name.
-- [ ] Test the rc package in MediaMonkey: a normal album, the "trying again"
-      line during a stall, and an album read in the last half hour opening with
-      no request at all.
-- [ ] Drop the channel for release: `BUILD_CHANNEL = ''`, `LovesMBz.mmip`,
+- [x] `TECHNICAL.md`, `README.md` and the changelog describe it; the test
+      builds read 0.7.3-rc1 to rc3 in the footer and in the package name.
+- [x] Tested the rc package in MediaMonkey while the service was failing: the
+      probe's verdicts and its control request. The "trying again" line and an
+      album read in the last half hour opening with no request are still
+      unobserved in the host.
+- [x] Drop the channel for release: `BUILD_CHANNEL = ''`, `LovesMBz.mmip`,
       tag `v0.7.3`, package on the GitHub release.
 
 ## 0.8.0 — general UI revision (TBD)

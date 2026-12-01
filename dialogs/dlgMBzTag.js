@@ -21,13 +21,13 @@ localRequirejs('mbzMbgid');
  * The build this window belongs to, shown in the footer. Keep it equal to
  * info.json: tests/tag-path.test.js fails when the two disagree.
  * MediaMonkey only accepts a three-number manifest version, so a test build
- * carries its channel separately and reads as 0.7.3-rc3 in the footer.
+ * carries its channel separately, so a test build reads as 0.7.3-rc1 there.
  */
 var ADDON_VERSION = '0.7.3';
-var BUILD_CHANNEL = 'rc3';   // '' for a release build
+var BUILD_CHANNEL = '';   // '' for a release build
 
 /* Filled in by tools/build-mmip.js; empty when the dialog runs from source. */
-var BUILD_TIME = '2026-11-30 14:53';
+var BUILD_TIME = '2026-12-01 10:45';
 
 /* Restored whenever a release finally loads, so an error note does not linger. */
 var DEFAULT_NOTE = _('Nothing is written until Apply. Closing the window writes nothing.');
