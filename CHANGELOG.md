@@ -4,6 +4,28 @@ All notable changes to Loves MBz, newest first. Version numbers match
 `info.json` and the git tags. A test build names its channel in the window
 footer and in the package, because `info.json` must stay three numbers.
 
+## 0.8.0 "Icon pass" (unreleased)
+
+The icon set is being redrawn, so the toolbar work that depends on it lands
+first: the add-on can offer a second icon beside the first, and the
+configuration page decides whether it is drawn.
+
+- **A second, optional toolbar icon: the release page.** Ticked on the
+  configuration page, **Open release in MusicBrainz** sits beside **Tag from
+  MusicBrainz** in the right-hand strip and opens
+  `musicbrainz.org/release/<MBID>` for the release behind the **first selected
+  track**. It reads the ID the track-list columns already hold, so it sends no
+  request, opens no window and writes nothing — no tag, no native field, no
+  library row. Unticked, which is where a fresh install finds it, it is not
+  added at all: installing this build grows no second icon by itself. With no
+  release ID on that track's album it says so on the status line and names Tag
+  from MusicBrainz, which is where an ID comes from.
+- **Both icons are placeholders until the set is redrawn.**
+  `skin/icon/lovesMBz.svg` still carries the 0.3.x glyph, and
+  `skin/icon/lovesMBzRelease.svg` is a first sketch of a link arrow. Both take
+  the skin's colour through the `textColor` class, and both are replaced
+  together when the set is final.
+
 ## 0.7.3 "Hold the Line" (2026-12-01)
 
 A day the service went quiet. MusicBrainz began stalling instead of answering:

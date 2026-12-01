@@ -28,6 +28,18 @@ var REFRESH_DELAY_MS = 1200;
 var TOOLBAR_ICON = 'lovesMBz';
 var TOOLBAR_ACTION_KEY = 'lovesMBzTag';
 var TOOLBAR_SETTING_KEY = 'lovesMBzToolbarButton';
+
+/*
+ * The second, optional icon: the MusicBrainz page of the release behind the
+ * first selected track. It is a link, not a window, so it is not an action and
+ * has no menu entry — only the button, which exists when the configuration page
+ * has been told to draw it. Its setting is read the same way as the first
+ * one's, at start-up, and it is off unless a stored `true` says otherwise: an
+ * install must never grow a second icon by itself.
+ */
+var RELEASE_LINK_ICON = 'lovesMBzRelease';
+var RELEASE_LINK_SETTING_KEY = 'lovesMBzReleaseLinkButton';
+
 var TOOLBAR_ADD_DELAY_MS = 2000;
 
 /*
@@ -180,10 +192,10 @@ function refreshCustomToolbar() {
     }
 }
 
-function findToolbarButton() {
+function findToolButton(icon) {
     try {
         var parent = typeof qid === 'function' ? qid('righttoolbuttons') : null;
-        return parent ? parent.querySelector('[data-icon="' + TOOLBAR_ICON + '"]') : null;
+        return parent ? parent.querySelector('[data-icon="' + icon + '"]') : null;
     } catch (e) {
         return null;
     }
@@ -227,7 +239,14 @@ function findSelectedTracklist(container) {
     return null;
 }
 
-function openTagWindow() {
+/**
+ * The selection a toolbar click acts on. A click on a freshly started
+ * MediaMonkey can find no "last focused" list even though tracks are selected
+ * (the host only tracks the last control the user touched), so a list that
+ * reports its own selection is looked for instead of failing with nothing to
+ * act on.
+ */
+function selectedTracklist() {
     var list = null;
 
     try {
@@ -236,13 +255,93 @@ function openTagWindow() {
         list = null;
     }
 
-    // A toolbar click on a freshly started MediaMonkey can find no "last
-    // focused" list even though tracks are selected (the host only tracks the
-    // last control the user touched), so look for a list that reports its own
-    // selection instead of failing with nothing to act on.
     if (!list && typeof qid === 'function') {
         list = findSelectedTracklist(qid('mainpanel')) || findSelectedTracklist(document);
     }
+
+    return list || null;
+}
+
+/**
+ * The album id of the first selected track. MediaMonkey 2024 throws "Read lock
+ * not acquired!" when a shared Track property is read outside a read lock, so
+ * `firstSelected` is tried and then the value helpers, and the read lock is
+ * the last resort rather than the first.
+ */
+function firstAlbumIdFromList(list) {
+    if (!list) return 0;
+
+    try {
+        var first = list.firstSelected;
+        if (first) {
+            var direct = parseInt(first.idalbum, 10) || 0;
+            if (direct > 0) return direct;
+        }
+    } catch (e) {
+        // the list is mid-load; the helpers below are safer
+    }
+
+    try {
+        var albums = list.getAllValues ? list.getAllValues('idalbum') : [];
+        var albumId = albums && albums.length ? parseInt(albums[0], 10) || 0 : 0;
+        if (albumId > 0) return albumId;
+    } catch (e) {
+        // fall through to the read lock
+    }
+
+    var found = 0;
+
+    function read() {
+        var track = list.getValue ? list.getValue(0) : null;
+        if (track) found = parseInt(track.idalbum, 10) || 0;
+    }
+
+    try {
+        if (typeof list.locked === 'function') list.locked(read);
+        else read();
+    } catch (e) {
+        found = 0;
+    }
+
+    return found;
+}
+
+/**
+ * What the release-link button runs: the MusicBrainz page of the release behind
+ * the first selected track. It reads the id the column cache already holds and
+ * opens a web page — no request, no dialog, and nothing written, so it never
+ * goes near the write engine and never asks which album is meant: the first
+ * selected track is the whole question.
+ */
+function openReleasePage() {
+    var list = selectedTracklist();
+
+    if (!list) {
+        if (typeof ODS === 'function') ODS('Loves MBz: the release button found no track list.');
+        return;
+    }
+
+    var albumId = firstAlbumIdFromList(list);
+    var mbz = window.mbzMbgid;
+    var releaseId = mbz && albumId ? mbz.releaseIdForAlbum(albumId) : '';
+    var url = releaseId && mbz.musicBrainzUrl ? mbz.musicBrainzUrl('release', releaseId) : '';
+
+    if (!url) {
+        if (typeof ODS === 'function') {
+            ODS('Loves MBz: the first selected track\'s album has no MusicBrainz release ID loaded yet. If the album is matched, the column fills in a moment; otherwise save an ID in Tag from MusicBrainz first.');
+        }
+        return;
+    }
+
+    try {
+        uitools.openWeb(url);
+    } catch (error) {
+        if (typeof ODS === 'function') ODS('Loves MBz: could not open ' + url + ': ' + error);
+    }
+}
+
+function openTagWindow() {
+    var list = selectedTracklist();
 
     // actions_add.js publishes this: the button runs in a different script
     // context, where this file cannot reach `actions` or the module's helpers.
@@ -303,7 +402,7 @@ function ensureToolbarButton() {
     if (window._cleanUpCalled) return;
     if (!toolbarButtonWanted()) return;
     if (typeof uitools === 'undefined' || typeof uitools.addToolButton !== 'function') return;
-    if (findToolbarButton()) return;
+    if (findToolButton(TOOLBAR_ICON)) return;
 
     try {
         uitools.addToolButton('righttoolbuttons', TOOLBAR_ICON, openTagWindow,
@@ -311,6 +410,43 @@ function ensureToolbarButton() {
     } catch (error) {
         if (typeof ODS === 'function') {
             ODS('Loves MBz: could not add the toolbar button: ' + error);
+        }
+    }
+}
+
+/**
+ * The release-link switch, the same rule `config.js` writes: only a stored
+ * `true` turns it on, so nothing is added for an install that never asked.
+ */
+function releaseLinkButtonWanted() {
+    try {
+        if (typeof app !== 'undefined' && app.getValue) {
+            return app.getValue(RELEASE_LINK_SETTING_KEY, false) === true;
+        }
+    } catch (e) {
+        return false;
+    }
+
+    return false;
+}
+
+/**
+ * The second icon, beside the first. It is a plain tool button: no action, no
+ * menu entry and no hotkey, because it does one thing a double-click on the
+ * track cannot — open the release page of the album the track belongs to.
+ */
+function ensureReleaseLinkButton() {
+    if (window._cleanUpCalled) return;
+    if (!releaseLinkButtonWanted()) return;
+    if (typeof uitools === 'undefined' || typeof uitools.addToolButton !== 'function') return;
+    if (findToolButton(RELEASE_LINK_ICON)) return;
+
+    try {
+        uitools.addToolButton('righttoolbuttons', RELEASE_LINK_ICON, openReleasePage,
+            _('Open release in MusicBrainz'));
+    } catch (error) {
+        if (typeof ODS === 'function') {
+            ODS('Loves MBz: could not add the release button: ' + error);
         }
     }
 }
@@ -344,6 +480,7 @@ function start() {
     setTimeout(function () {
         removeLegacyToolbarItem();
         ensureToolbarButton();
+        ensureReleaseLinkButton();
     }, TOOLBAR_ADD_DELAY_MS);
 }
 

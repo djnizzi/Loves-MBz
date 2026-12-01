@@ -53,7 +53,11 @@ button in MediaMonkey's toolbar. It works on one album at a time.
   ticked. The page also carries **Show Tag from MusicBrainz on the MediaMonkey
   toolbar**: untick it and press OK to stop the button being added to the
   right-hand strip. That takes effect the next time MediaMonkey starts; the
-  action stays in **Edit → Tag Tools**, the context menu and its hotkey.
+  action stays in **Edit → Tag Tools**, the context menu and its hotkey. Under
+  it sits **Show the MusicBrainz release page of the first selected track on the
+  MediaMonkey toolbar**: tick that and a second, optional icon opens the release
+  page of whichever track is selected first, using the release ID the columns
+  already show. It is unticked by default, sends no request and writes nothing.
 - **The exact release, not just the right group.** MediaMonkey often matches
   the release group's best-known release rather than the pressing the album is.
   The window's first card lists every release of the group with its date,

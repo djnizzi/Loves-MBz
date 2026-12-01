@@ -23,15 +23,17 @@
  * `mbzApply.readFieldSet()` fixture for fixture. Where the engine happens to be
  * on this window, the page uses it instead.
  *
- * The page edits two settings: which fields the Tag from MusicBrainz window
- * offers, and whether its toolbar button is drawn. No track, no tag and no
- * native field is read or written here.
+ * The page edits three settings: which fields the Tag from MusicBrainz window
+ * offers, whether its toolbar button is drawn, and whether the second icon —
+ * the release page of the first selected track — is drawn beside it. No track,
+ * no tag and no native field is read or written here.
  */
 
 (function () {
     var SETTINGS_KEY = 'lovesMBzFieldSet';
     var SETTINGS_VERSION = 1;
     var TOOLBAR_SETTING_KEY = 'lovesMBzToolbarButton';
+    var RELEASE_LINK_SETTING_KEY = 'lovesMBzReleaseLinkButton';
 
     /** The host's localiser, or the plain sentence on a host that has none. */
     function phrase(text) {
@@ -154,6 +156,36 @@
         return true;
     }
 
+    /**
+     * The release-link switch, the same rule `init.js` applies but the other way
+     * round: this icon is opt-in, so only a stored `true` adds it and a missing
+     * or unreadable value leaves a fresh install without a second button.
+     */
+    function readReleaseLinkButton() {
+        var stored = null;
+
+        try {
+            if (typeof app !== 'undefined' && app.getValue) {
+                stored = app.getValue(RELEASE_LINK_SETTING_KEY, false);
+            }
+        } catch (e) {
+            stored = null;
+        }
+
+        return stored === true;
+    }
+
+    function writeReleaseLinkButton(on) {
+        try {
+            if (typeof app === 'undefined' || !app.setValue) return false;
+            app.setValue(RELEASE_LINK_SETTING_KEY, !!on);
+        } catch (e) {
+            return false;
+        }
+
+        return true;
+    }
+
     function group(doc, title) {
         var box = doc.createElement('fieldset');
         var legend = doc.createElement('legend');
@@ -239,6 +271,9 @@
         /* The toolbar switch: { box, label, text, row }, or null. */
         toolbar: null,
 
+        /* The release-link switch: { box, label, text, row }, or null. */
+        releaseLink: null,
+
         load: function (pnlDiv) {
             var doc = pnlDiv && (pnlDiv.ownerDocument
                 || (typeof document === 'undefined' ? null : document));
@@ -250,6 +285,7 @@
             this.rows = [];
             this.fields = [];
             this.toolbar = null;
+            this.releaseLink = null;
 
             if (!doc || !host) return;
 
@@ -260,6 +296,7 @@
                 // panel, and the rows it managed to draw are not a list to save.
                 this.rows = [];
                 this.toolbar = null;
+                this.releaseLink = null;
                 drawMessage(host, phrase('The field list could not be drawn. Nothing was changed.'));
             }
         },
@@ -277,15 +314,20 @@
             this.rows = [];
             this.fields = [];
             this.toolbar = null;
+            this.releaseLink = null;
 
             host.textContent = '';
 
-            // The toolbar switch needs nothing from the generated list, so it
-            // is drawn even when that list is missing or will not draw.
+            // Both toolbar switches need nothing from the generated list, so
+            // they are drawn even when that list is missing or will not draw.
             this.toolbar = controlRow(doc, readToolbarButton(),
                 phrase('Show Tag from MusicBrainz on the MediaMonkey toolbar'));
 
+            this.releaseLink = controlRow(doc, readReleaseLinkButton(),
+                phrase('Show the MusicBrainz release page of the first selected track on the MediaMonkey toolbar'));
+
             options.appendChild(this.toolbar.row);
+            options.appendChild(this.releaseLink.row);
             host.appendChild(options);
             host.appendChild(list);
 
@@ -317,11 +359,12 @@
             var keys = [];
             var rows = this.rows || [];
 
-            // The toolbar switch is the page's own, so it is written even when
-            // the field list drew nothing. A page that drew no rows has no
+            // The toolbar switches are the page's own, so they are written even
+            // when the field list drew nothing. A page that drew no rows has no
             // answer for the set: an empty list is a real answer and must never
             // be produced by a failure.
             if (this.toolbar) writeToolbarButton(isChecked(this.toolbar.box));
+            if (this.releaseLink) writeReleaseLinkButton(isChecked(this.releaseLink.box));
 
             if (!rows.length) return;
 

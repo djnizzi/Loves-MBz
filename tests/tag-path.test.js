@@ -573,6 +573,31 @@ assert.doesNotMatch(initSource, /Add Tag from MusicBrainz to your toolbar/,
 assert.doesNotMatch(initSource, /customtoolbuttons[^']*appendChild/,
     'the add-on must not inject a toolbar DOM button');
 
+// The second icon is optional and read-only: it opens the release page of the
+// first selected track, and an install that never asked for it must not gain it.
+assert.match(initSource, /RELEASE_LINK_SETTING_KEY = 'lovesMBzReleaseLinkButton'/,
+    'the release button must read the setting the page writes');
+assert.match(initSource, /getValue\(RELEASE_LINK_SETTING_KEY, false\) === true/,
+    'the release button is opt-in: only a stored true adds it');
+assert.match(initSource, /addToolButton\('righttoolbuttons', RELEASE_LINK_ICON, openReleasePage/,
+    'the release button must sit in the right-hand strip beside the first one');
+assert.match(initSource, /function openReleasePage/,
+    'the release button must have an entry point of its own');
+assert.match(initSource, /firstSelected[\s\S]{0,200}idalbum/,
+    'the release button must read the first selected track\'s album');
+assert.match(initSource, /musicBrainzUrl\('release', releaseId\)/,
+    'the release button must build a release page, not a search');
+assert.match(initSource, /uitools\.openWeb\(url\)/,
+    'the release page must open in the browser');
+assert.doesNotMatch(initSource, /applySelectionAsync/,
+    'the release button writes nothing: init.js must not reach the write engine');
+
+const releaseIconPath = path.join(root, 'skin', 'icon', 'lovesMBzRelease.svg');
+assert.ok(fs.existsSync(releaseIconPath),
+    'the release button needs an icon of its own in the skin');
+assert.match(fs.readFileSync(releaseIconPath, 'utf8'), /class="textColor"/,
+    'the icon must take the skin\'s colour, like MediaMonkey\'s own');
+
 /* -------------------------------------------------------------------------- *
  * Fixtures
  * -------------------------------------------------------------------------- */
@@ -2311,6 +2336,29 @@ global.app = {
 
     assert.strictEqual(configInfo.toolbar.box.controlClass.checked, true,
         'a stored true draws the switch ticked');
+
+    // The release-link icon is the other way round: off unless the page was
+    // told to draw it, so a fresh install gains no second button.
+    delete configSettings.lovesMBzReleaseLinkButton;
+    configInfo.load(configPanel, {});
+
+    assert.ok(configInfo.releaseLink && configInfo.releaseLink.box,
+        'the page draws the release-link switch');
+    assert.match(configInfo.releaseLink.text, /release/i,
+        'the switch must say what it turns on');
+    assert.strictEqual(configInfo.releaseLink.box.controlClass.checked, false,
+        'the release-link button is off until the page is told otherwise');
+
+    configInfo.releaseLink.box.controlClass.checked = true;
+    configInfo.save(configPanel, {});
+
+    assert.strictEqual(configSettings.lovesMBzReleaseLinkButton, true,
+        'save writes the release-link switch');
+
+    configInfo.load(configPanel, {});
+
+    assert.strictEqual(configInfo.releaseLink.box.controlClass.checked, true,
+        'a stored true draws that switch ticked too');
 
     // Where the host does have the engine on this window, the page asks it
     // rather than using its copy.

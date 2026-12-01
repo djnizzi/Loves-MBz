@@ -2,7 +2,7 @@
     "title": "Loves MBz",
     "id": "lovesMBz",
     "description": "Total control over your semi automated tagging thanks to the MusicBrainz API",
-    "version": "0.7.3",
+    "version": "0.8.0",
     "author": "NiZDesign",
     "type": "metadata",
     "icon": "loves-mbz.png",

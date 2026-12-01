@@ -713,7 +713,30 @@ the failure.
 - [x] Drop the channel for release: `BUILD_CHANNEL = ''`, `LovesMBz.mmip`,
       tag `v0.7.3`, package on the GitHub release.
 
-## 0.8.0 — general UI revision (TBD)
+## 0.8.0 — icons and a general UI revision (TBD)
+
+### Icon pass
+
+The icon set is being redrawn by the owner. Until it is final, two glyphs carry
+the add-on, and both draw with the skin's colour.
+
+- [x] **A second toolbar icon, optional: the release page.** `init.js` adds it
+      with `uitools.addToolButton('righttoolbuttons', 'lovesMBzRelease', …)`
+      only when `lovesMBzReleaseLinkButton` is a stored `true`, read at start-up
+      like the first icon's setting. It opens the MusicBrainz page of the
+      release behind the first selected track, from the id the column cache
+      already holds — no request, no window, no write. The configuration page
+      draws the switch, off by default, under the first one, and the guard pins
+      the opt-in rule, the strip, the URL and the icon file.
+- [ ] **Owner: redraw the set.** `skin/icon/lovesMBz.svg` (the window and the
+      first button), `skin/icon/lovesMBzRelease.svg` (the release page) and
+      `loves-mbz.png` (the add-on icon `info.json` names), keeping the
+      `textColor` class so the toolbar icons follow light and dark themes.
+- [ ] Check both icons at 16, 24 and 32 px in the right-hand strip, light and
+      dark, and settle whether the release icon stays a link arrow or becomes
+      the MusicBrainz mark.
+
+### General UI revision
 
 Placeholder: the scope is not set yet. It takes what UI-ROADMAP has left after
 0.7.1 — the single notice area and copyable failure report (1.6), hierarchy and

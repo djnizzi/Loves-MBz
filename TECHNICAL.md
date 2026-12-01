@@ -375,12 +375,14 @@ heading.
   the host's `Tabs` control is recorded in ROADMAP's 0.7.1.
 - **The configuration page.** `info.json` names `config.js`, so MediaMonkey
   gives the add-on a panel under **Tools → Addons**, opened once after install.
-  `window.configInfo.load` draws one switch of its own — **Show Tag from
+  `window.configInfo.load` draws two switches of its own — **Show Tag from
   MusicBrainz on the MediaMonkey toolbar**, on unless `lovesMBzToolbarButton`
-  is `false`, read by `init.js` when it adds the button — and a checkbox per
+  is `false`, and **Show the MusicBrainz release page of the first selected
+  track on the MediaMonkey toolbar**, off unless `lovesMBzReleaseLinkButton` is
+  `true`, both read by `init.js` when it adds the buttons — and a checkbox per
   field in two groups — album fields and track fields, each labelled with the
   native column or Picard tag it is written as and marked `MediaMonkey field`
-  or `extended tag` — ticked from the saved set; `save` writes the switch and
+  or `extended tag` — ticked from the saved set; `save` writes both switches and
   the ticked keys. The
   page cannot load `mbzApply`: MediaMonkey evaluates it from
   `dialogs/dlgAddonConfig.js`, where `localRequirejs` resolves against
@@ -397,16 +399,17 @@ heading.
   window the page asks it instead. `config.html` holds the note, the generated
   list and the mount point; the page draws the rows with the host's checkbox
   control, or a plain checkbox if the host will not make one. The page is settings only — no track, tag or native value is read or
-  staged, and the host's OK writes `lovesMBzFieldSet` and
-  `lovesMBzToolbarButton`, never a file — so the one write path is untouched. It is the single exception to *nothing runs inside
+  staged, and the host's OK writes `lovesMBzFieldSet`,
+  `lovesMBzToolbarButton` and `lovesMBzReleaseLinkButton`, never a file — so the one write path is untouched. It is the single exception to *nothing runs inside
   MediaMonkey's dialogs*, stated in `AGENTS.md`. Writing each tick instead of
   staging would not narrow that — the page would still run in the host's dialog
   — and it would make Cancel claim to undo work it had already saved.
 
   A page that cannot draw its list says so on the panel: a control that will not
   initialise replaces the rows with a sentence naming the failure, and `save`
-  writes only the toolbar switch before returning, because an empty list is a
-  real answer and must never be produced by a failure. The guard covers both.
+  writes only the two toolbar switches before returning, because an empty list
+  is a real answer and must never be produced by a failure. The guard covers
+  both.
 
 ### The toolbar button
 
@@ -421,6 +424,18 @@ stored `false` hides it, so a missing or unreadable value leaves it where a
 fresh install puts it. The button is added at start-up, so the switch takes
 effect the next time MediaMonkey starts; the action itself stays in **Edit →
 Tag Tools** and under **Options → Layout → Toolbar** either way.
+
+A second button is optional: the MusicBrainz page of the release behind the
+first selected track. It is added by the same call, with the icon
+`lovesMBzRelease`, and only when `lovesMBzReleaseLinkButton` is a stored `true`
+— read at start-up like the first setting, off otherwise, so an install never
+grows an icon it did not ask for. It is a link, not an action: no menu entry, no
+hotkey and no window. It takes the album id of the first selected track
+(`firstSelected`, then `getAllValues('idalbum')`, then a read lock — MediaMonkey
+2024 refuses a shared property read outside one), reads `releaseIdForAlbum` from
+the column cache and calls `uitools.openWeb` on `musicBrainzUrl('release', …)`.
+Nothing is fetched and nothing is written; with no id it says so on the status
+line rather than opening the site's search, which would be a guess.
 
 The action is also listed under **Options → Layout → Toolbar** and can be given
 a hotkey there. A `toolbarItems` entry left by a 0.5.0 test build — which put
