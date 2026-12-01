@@ -27,7 +27,7 @@ var ADDON_VERSION = '0.8.0';
 var BUILD_CHANNEL = 'rc1';   // '' for a release build
 
 /* Filled in by tools/build-mmip.js; empty when the dialog runs from source. */
-var BUILD_TIME = '2026-12-01 10:54';
+var BUILD_TIME = '2026-12-01 17:02';
 
 /* Restored whenever a release finally loads, so an error note does not linger. */
 var DEFAULT_NOTE = _('Nothing is written until Apply. Closing the window writes nothing.');

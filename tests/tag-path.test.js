@@ -592,11 +592,35 @@ assert.match(initSource, /uitools\.openWeb\(url\)/,
 assert.doesNotMatch(initSource, /applySelectionAsync/,
     'the release button writes nothing: init.js must not reach the write engine');
 
-const releaseIconPath = path.join(root, 'skin', 'icon', 'lovesMBzRelease.svg');
-assert.ok(fs.existsSync(releaseIconPath),
-    'the release button needs an icon of its own in the skin');
-assert.match(fs.readFileSync(releaseIconPath, 'utf8'), /class="textColor"/,
-    'the icon must take the skin\'s colour, like MediaMonkey\'s own');
+// The icon set: four glyphs, all drawn in the skin's colour. One job per glyph,
+// and a button draws the same one as the menu entry that runs it.
+const ICON_JOBS = {
+    lovesMBz: 'the stock glyph: the window and the add-on as a whole',
+    lovesMBzIDs: 'MusicBrainz IDs in the menu',
+    lovesMBzTag: 'Tag from MusicBrainz in the menu and in the toolbar',
+    lovesMBzRelease: 'MusicBrainz links in the menu and the release button'
+};
+
+Object.keys(ICON_JOBS).forEach(function (name) {
+    const iconPath = path.join(root, 'skin', 'icon', name + '.svg');
+    assert.ok(fs.existsSync(iconPath),
+        'the icon set must ship ' + name + '.svg (' + ICON_JOBS[name] + ')');
+    assert.match(fs.readFileSync(iconPath, 'utf8'), /class="textColor"/,
+        name + '.svg must take the skin\'s colour, like MediaMonkey\'s own');
+});
+
+assert.match(actionsCode, /actions\.lovesMBzShowIds\s*=[\s\S]{0,200}icon: 'lovesMBzIDs'/,
+    'the IDs entry must draw the IDs glyph');
+assert.match(actionsCode, /actions\.lovesMBzLinks\s*=[\s\S]{0,200}icon: 'lovesMBzRelease'/,
+    'the links entry must draw the link glyph');
+assert.match(actionsCode, /actions\.lovesMBzTag\s*=[\s\S]{0,300}icon: 'lovesMBzTag'/,
+    'the Tag from MusicBrainz entry must draw the tag glyph');
+assert.doesNotMatch(actionsCode, /icon: 'lovesMBz'/,
+    'no menu entry uses the stock glyph now that the set has a glyph per job');
+assert.match(initSource, /RELEASE_LINK_ICON = 'lovesMBzRelease'/,
+    'the release button must draw the link glyph');
+assert.match(initSource, /TOOLBAR_ICON = 'lovesMBzTag'/,
+    'the toolbar button must draw the same glyph as its menu entry');
 
 /* -------------------------------------------------------------------------- *
  * Fixtures

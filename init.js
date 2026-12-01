@@ -24,8 +24,11 @@ var REFRESH_DELAY_MS = 1200;
  * strip (`righttoolbuttons`) on start-up, next to MediaMonkey's own tool
  * buttons and the other add-ons' icons — not in `toolbarItems`, which is the
  * custom toolbar and would give the add-on a row of its own.
+ *
+ * The icon is the tag glyph, the same one the action draws in the menu: a
+ * button and its menu entry are one job and should look the same.
  */
-var TOOLBAR_ICON = 'lovesMBz';
+var TOOLBAR_ICON = 'lovesMBzTag';
 var TOOLBAR_ACTION_KEY = 'lovesMBzTag';
 var TOOLBAR_SETTING_KEY = 'lovesMBzToolbarButton';
 

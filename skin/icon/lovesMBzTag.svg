@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="100%" height="100%" viewBox="0 80 595.3 682">
+    <!-- The tag glyph: the cube with a hang tag, for Tag from MusicBrainz — the
+         menu entry and the first toolbar button. The "textColor" class lets the
+         skin colour it, exactly as it colours the stock icon. The viewBox is
+         cropped to the glyph, so it fills a square tool button at the same size
+         as the others instead of sitting small in a portrait canvas. -->
+    <ellipse class="textColor" transform="matrix(0.7071 -0.7071 0.7071 0.7071 -173.923 221.2066)" cx="180.1" cy="320.5" rx="39" ry="39"/>
+    <path class="textColor" d="M272.6,634.1L100.5,461.9c-7.3-7.3-11.4-17.2-11.4-27.6V268.6c0-21.5,17.5-39,39-39h157.7v-143L0,253.2v333.3l285.7,166.7V642.7C281,640.8,276.5,637.9,272.6,634.1z"/>
+    <path class="textColor" d="M309.5,86.6v146.2c4.4,1.9,8.5,4.7,11.9,8.1l172.1,172.1c15.2,15.2,15.2,39.9,0,55.1L327.8,634.1c-5.2,5.2-11.5,8.6-18.2,10.3v108.9l285.7-166.6V253.3L309.5,86.6z"/>
+</svg>

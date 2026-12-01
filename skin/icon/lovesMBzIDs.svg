@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="100%" height="100%" viewBox="0 80 595.3 682">
+    <!-- The IDs glyph: the cube with its bars, for the MusicBrainz IDs entry.
+         The "textColor" class lets the skin colour it, exactly as it colours the
+         stock icon. The viewBox is cropped to the glyph, so it fills a square
+         tool button at the same size as the others instead of sitting small in
+         a portrait canvas. -->
+    <path class="textColor" d="M309.5,87.6v147.8h185c8.4,0,15.1,6.8,15.1,15.1v37.9c0,8.4-6.8,15.1-15.1,15.1h-185v83.3h185c8.4,0,15.1,6.8,15.1,15.1v37.9c0,8.4-6.8,15.1-15.1,15.1h-185v83.3h185c8.4,0,15.1,6.8,15.1,15.1v37.9c0,8.4-6.8,15.1-15.1,15.1h-185v147.8l285.7-166.6V254.3L309.5,87.6z"/>
+    <path class="textColor" d="M100.7,606.5c-8.4,0-15.1-6.8-15.1-15.1v-37.9c0-8.4,6.8-15.1,15.1-15.1h185V455h-185c-8.4,0-15.1-6.8-15.1-15.1V402c0-8.4,6.8-15.1,15.1-15.1h185v-83.3h-185c-8.4,0-15.1-6.8-15.1-15.1v-37.9c0-8.4,6.8-15.1,15.1-15.1h185V87.6L0,254.2v333.3l285.7,166.7V606.5H100.7z"/>
+</svg>

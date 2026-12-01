@@ -413,8 +413,9 @@ heading.
 
 ### The toolbar button
 
-The Tag from MusicBrainz action is a normal MediaMonkey action: it has the
-add-on icon, a tooltip, and is greyed out when nothing is selected. The add-on
+The Tag from MusicBrainz action is a normal MediaMonkey action: it carries the
+tag glyph (`lovesMBzTag`) from the icon set, a tooltip, and is greyed out when
+nothing is selected. The add-on
 places a button for it in the right-hand toolbar strip, beside MediaMonkey's own
 tool buttons, when MediaMonkey starts: it is added with
 `uitools.addToolButton('righttoolbuttons', …)`, the same call the host uses, so
@@ -436,6 +437,14 @@ hotkey and no window. It takes the album id of the first selected track
 the column cache and calls `uitools.openWeb` on `musicBrainzUrl('release', …)`.
 Nothing is fetched and nothing is written; with no id it says so on the status
 line rather than opening the site's search, which would be a guess.
+
+The button draws `lovesMBzTag`; the three **Edit → Tag Tools** entries draw
+`lovesMBzIDs` (the ID bars), `lovesMBzRelease` (the link arrow, which is also
+the optional button's glyph) and `lovesMBzTag`, so a button and the menu entry
+that run the same action look the same. `skin/icon/lovesMBz.svg` stays the
+stock glyph — the window, the configuration page and the add-on as a whole. All
+four take the skin's colour through the `textColor` class, and their viewBoxes
+are cropped to the glyph so they fill a square tool button at one size.
 
 The action is also listed under **Options → Layout → Toolbar** and can be given
 a hotkey there. A `toolbarItems` entry left by a 0.5.0 test build — which put
@@ -934,7 +943,10 @@ dialogs/dlgLovesMBz.js             IDs dialog: view, copy, edit
 dialogs/dlgMBzTag.html             Tag from MusicBrainz markup
 dialogs/dlgMBzTag.js               Tag from MusicBrainz: release, fields, tags
 loves-mbz.png                      add-on icon (info.json)
-skin/icon/lovesMBz.svg             toolbar and menu icon
+skin/icon/lovesMBz.svg             stock glyph: the window and the add-on
+skin/icon/lovesMBzIDs.svg          menu: MusicBrainz IDs
+skin/icon/lovesMBzTag.svg          menu and toolbar: Tag from MusicBrainz
+skin/icon/lovesMBzRelease.svg      menu links and the release toolbar button
 docs/lovesmbz-cover.jpg            README cover image (its .psd is ignored)
 AGENTS.md                          the write-path contract for future changes
 TECHNICAL.md                       this document: usage in detail, internals

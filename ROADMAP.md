@@ -717,8 +717,8 @@ the failure.
 
 ### Icon pass
 
-The icon set is being redrawn by the owner. Until it is final, two glyphs carry
-the add-on, and both draw with the skin's colour.
+The set is four glyphs: the stock one, which stays on the window and for the
+add-on as a whole, plus one per job. All four draw with the skin's colour.
 
 - [x] **A second toolbar icon, optional: the release page.** `init.js` adds it
       with `uitools.addToolButton('righttoolbuttons', 'lovesMBzRelease', …)`
@@ -728,13 +728,21 @@ the add-on, and both draw with the skin's colour.
       already holds — no request, no window, no write. The configuration page
       draws the switch, off by default, under the first one, and the guard pins
       the opt-in rule, the strip, the URL and the icon file.
+- [x] **The set is wired into the UI.** `lovesMBzIDs` on the **MusicBrainz
+      IDs** entry, `lovesMBzRelease` on **MusicBrainz links** and on the
+      optional toolbar button beside the first, `lovesMBzTag` on **Tag from
+      MusicBrainz** and on that same action's toolbar button, so a button and
+      its menu entry match. Each file carries the `textColor` class, the guard
+      pins the mapping, and the three new glyphs share a viewBox cropped to the
+      artboard so all four fill a button at one size.
 - [ ] **Owner: redraw the set.** `skin/icon/lovesMBz.svg` (the window and the
-      first button), `skin/icon/lovesMBzRelease.svg` (the release page) and
-      `loves-mbz.png` (the add-on icon `info.json` names), keeping the
-      `textColor` class so the toolbar icons follow light and dark themes.
-- [ ] Check both icons at 16, 24 and 32 px in the right-hand strip, light and
-      dark, and settle whether the release icon stays a link arrow or becomes
-      the MusicBrainz mark.
+      add-on), `skin/icon/lovesMBzIDs.svg`, `skin/icon/lovesMBzTag.svg`,
+      `skin/icon/lovesMBzRelease.svg` and `loves-mbz.png` (the add-on icon
+      `info.json` names), keeping the `textColor` class and the file names so
+      the UI needs no change.
+- [ ] Check the two toolbar icons and the three menu glyphs at 16, 24 and 32 px,
+      light and dark, and settle whether the release icon stays a link arrow or
+      becomes the MusicBrainz mark.
 
 ### General UI revision
 

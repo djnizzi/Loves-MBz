@@ -20,11 +20,18 @@ configuration page decides whether it is drawn.
   added at all: installing this build grows no second icon by itself. With no
   release ID on that track's album it says so on the status line and names Tag
   from MusicBrainz, which is where an ID comes from.
-- **Both icons are placeholders until the set is redrawn.**
-  `skin/icon/lovesMBz.svg` still carries the 0.3.x glyph, and
-  `skin/icon/lovesMBzRelease.svg` is a first sketch of a link arrow. Both take
-  the skin's colour through the `textColor` class, and both are replaced
-  together when the set is final.
+- **The icon set takes its places.** The three job-specific glyphs — the ID
+  bars, the tag and the link arrow — are wired into the UI: the three **Edit →
+  Tag Tools** entries draw one each, and the two right-hand strip buttons draw
+  the tag and the release link, so a button and the menu entry that runs the
+  same action look the same. `skin/icon/lovesMBz.svg` stays the stock glyph on
+  the window and for the add-on as a whole. All four take the skin's colour
+  through the `textColor` class and share one cropped viewBox, so they sit at
+  the same size in a square tool button, and the guard fails when a glyph loses
+  the class or a menu entry is pointed at the wrong one.
+- **The owner's redraw replaces the artwork, not the wiring.** The four files
+  are what the UI asks for by name; a redraw that keeps the file names and the
+  `textColor` class needs no code change.
 
 ## 0.7.3 "Hold the Line" (2026-12-01)
 

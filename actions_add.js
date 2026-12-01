@@ -7,6 +7,10 @@
  * branch, in the track list context menu as well. The same action is what the
  * toolbar button runs (see init.js). The column cache refreshes itself on
  * MediaMonkey's change events, so there is no manual reload action here.
+ *
+ * Each entry draws the glyph of the job it does — the ID bars, the link arrow,
+ * the tag — from the set in skin/icon. The stock `lovesMBz` glyph stays on the
+ * window and the add-on as a whole.
  */
 
 /*
@@ -33,7 +37,7 @@ window.mbzOpenTagSelection = function (list) {
 actions.lovesMBzShowIds = {
     title: _('MusicBrainz IDs') + '...',
     hotkeyAble: true,
-    icon: 'lovesMBz',
+    icon: 'lovesMBzIDs',
     disabled: uitools.notMediaListSelected,
     execute: function () {
         var list = uitools.getSelectedTracklist();
@@ -148,7 +152,7 @@ function mbzSelectionLinks() {
  */
 actions.lovesMBzLinks = {
     title: _('MusicBrainz links'),
-    icon: 'lovesMBz',
+    icon: 'lovesMBzRelease',
     submenu: function () {
         var links = mbzSelectionLinks();
 
@@ -249,7 +253,7 @@ function mbzOpenTagDialog(list, forced) {
 actions.lovesMBzTag = {
     title: _('Tag from MusicBrainz') + '...',
     hotkeyAble: true,
-    icon: 'lovesMBz',
+    icon: 'lovesMBzTag',
     disabled: uitools.notMediaListSelected,
     execute: function () {
         var list = uitools.getSelectedTracklist();
