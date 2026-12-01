@@ -230,9 +230,9 @@
 
         <div class="mbzLinks mbzHidden" data-id="linksBar"></div>
 
-        <!-- The tab strip is not in the page: the script hands the three panels
+        <!-- The tab strip is not in the page: the script hands the four panels
              below to the host's own Tabs control, or draws its own bar on a
-             host that has none. A page older than that still gets all three. -->
+             host that has none. A page older than that still gets all four. -->
         <div class="mbzTagScroll" data-id="scrollColumn">
             <div class="mbzPanel" data-id="panelChanges">
             <!-- The other releases of the loaded release's group, first: a
@@ -321,6 +321,12 @@
                     <label data-id="divergeStatusText" class="mbzNote"></label>
                 </div>
             </div>
+
+            <!-- Cover art (0.9.0): a mount point, like the field table, so a
+                 page installed before this tab gets the same panel built around
+                 it by the script. The setting decides which sizes are offered;
+                 the ticks and names here are for this one write. -->
+            <div class="mbzPanel mbzSection mbzHidden" data-id="panelCover"></div>
 
         </div>
 

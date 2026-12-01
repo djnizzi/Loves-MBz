@@ -62,10 +62,11 @@
      * rather than read.
      */
     var CACHE_KEY = 'lovesMBzFetchCache';
-    var CACHE_VERSION = 1;
+    var CACHE_VERSION = 2;             // 2 adds the archive's `covers` bag
     var CACHE_TTL_MS = 30 * 60 * 1000;     // 30 minutes
     var MAX_CACHED_RELEASES = 8;
     var MAX_CACHED_GROUPS = 4;
+    var MAX_CACHED_COVERS = 8;
 
     var cache = new Map();          // release MBID -> parsed release
     var groupCache = new Map();     // release group MBID -> parsed release list
@@ -103,10 +104,11 @@
 
         // Another build wrote it: empty that object, because the main window
         // has to keep handing out the same one.
-        if (store.version !== CACHE_VERSION || !store.releases || !store.groups) {
+        if (store.version !== CACHE_VERSION || !store.releases || !store.groups || !store.covers) {
             store.version = CACHE_VERSION;
             store.releases = {};
             store.groups = {};
+            store.covers = {};
         }
 
         return store;
@@ -158,7 +160,9 @@
         if (!store) return;
 
         var bag = store[kind];
-        var max = kind === 'releases' ? MAX_CACHED_RELEASES : MAX_CACHED_GROUPS;
+        var max = kind === 'releases' ? MAX_CACHED_RELEASES
+            : kind === 'groups' ? MAX_CACHED_GROUPS
+                : MAX_CACHED_COVERS;
 
         bag[id] = { at: now(), value: value };
 
@@ -347,15 +351,25 @@
         });
     }
 
-    /** Sends one request, keeping the API's one-per-second spacing. */
-    async function sendAsync(url, timeoutMs) {
-        if (window._cleanUpCalled) throw makeError(_('Cancelled.'), 'cancelled');
-
+    /**
+     * Takes the next slot in the one-request-per-second spacing. It is exported
+     * because the Cover Art Archive is asked through the same queue: a second
+     * host asked by the same add-on is still one reader, and no call site may
+     * bypass the spacing.
+     */
+    async function awaitSlotAsync() {
         var waitMs = MIN_INTERVAL_MS - (now() - lastRequestAt);
         if (waitMs > 0) await wait(waitMs);
 
         lastRequestAt = now();
         requestCount++;
+    }
+
+    /** Sends one request, keeping the API's one-per-second spacing. */
+    async function sendAsync(url, timeoutMs) {
+        if (window._cleanUpCalled) throw makeError(_('Cancelled.'), 'cancelled');
+
+        await awaitSlotAsync();
 
         if (window._cleanUpCalled) throw makeError(_('Cancelled.'), 'cancelled');
 
@@ -861,6 +875,13 @@
         setRetryHandler: function (handler) {
             retryHandler = typeof handler === 'function' ? handler : null;
         },
+        /* The queue and its spacing, so the archive is asked the same way. */
+        enqueueAsync: enqueueAsync,
+        awaitSlotAsync: awaitSlotAsync,
+        userAgent: USER_AGENT,
+        /* The shared cache bags: `releases`, `groups`, and now `covers`. */
+        cacheGet: readCached,
+        cacheSet: writeCached,
         clearCache: function () {
             cache.clear();
             groupCache.clear();
@@ -869,6 +890,7 @@
             if (store) {
                 store.releases = {};
                 store.groups = {};
+                store.covers = {};
             }
         },
         getState: function () {

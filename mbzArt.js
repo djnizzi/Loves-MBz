@@ -1,0 +1,813 @@
+'use strict';
+
+/*
+ * Loves MBz — cover art from the Cover Art Archive.
+ *
+ * MusicBrainz already says whether a release has art: every release lookup
+ * carries `cover-art-archive` with `artwork`, `front`, `back` and `count`, and
+ * that costs no extra request. The images themselves live on a second host,
+ * `coverartarchive.org`, with its own URLs, its own failures and its own
+ * storage model in MediaMonkey. This module owns all three.
+ *
+ * Artwork is the add-on's second write path, beside `mbzApply`. It writes no
+ * native field and no extended tag: only cover lists, through MediaMonkey's own
+ * cover API, and it never touches `Albums` or `Artists` — a selection outside
+ * the library gets its art in its own files and nowhere else.
+ *
+ * The setting is a destination and a file name per size, stored as JSON text
+ * because MediaMonkey's `getValue` hands back only scalars. The parsed archive
+ * index joins the shared release cache; image bytes never do — a size is
+ * downloaded into a temp file, used for the write and deleted when the window
+ * closes.
+ */
+
+(function () {
+    var SETTING_KEY = 'lovesMBzCoverArt';
+    var SETTING_VERSION = 1;
+
+    var ARCHIVE_ROOT = 'https://coverartarchive.org/release/';
+    var GUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+    var IMAGE_EXT = /\.(jpe?g|png|gif|webp)$/i;
+
+    /* A file name, not a path: no separator, no drive letter, no `..`. */
+    var NAME_PROBLEM = /[\\/:*?"<>|]|\.\./;
+
+    var THUMB_SIZES = ['250', '500', '1200'];
+
+    /*
+     * The sizes the archive can answer for. `original` is whatever was
+     * uploaded — often a PNG, often several megabytes — so it is labelled as
+     * what it is rather than as "the largest".
+     */
+    var SIZES = [
+        { key: '250', label: 'Small (250 px)', name: 'cover-250' },
+        { key: '500', label: 'Medium (500 px)', name: 'cover-500' },
+        { key: '1200', label: 'Large (1200 px)', name: 'cover-1200' },
+        { key: 'original', label: 'Original (may be a large PNG)', name: 'cover-original' }
+    ];
+
+    /*
+     * One image in the tag is what a player almost always needs, and it changes
+     * nothing until someone presses Save cover art. 500 rather than 250 because
+     * 250 reads small on a modern screen, and rather than the original because
+     * a 4 MB PNG inside every file is a surprise.
+     */
+    var DEFAULT_WHERE = { '250': 'off', '500': 'tag', '1200': 'off', original: 'off' };
+    var DEFAULT_NAMES = { '250': 'cover-250', '500': 'cover-500', '1200': 'cover-1200', original: 'cover-original' };
+
+    var WHERE_VALUES = ['off', 'tag', 'folder'];
+
+    function sizeKeys() {
+        return SIZES.map(function (size) { return size.key; });
+    }
+
+    function labelFor(key) {
+        var found = SIZES.filter(function (size) { return size.key === key; })[0];
+        return found ? found.label : key;
+    }
+
+    function defaultSetting() {
+        var sizes = {};
+
+        SIZES.forEach(function (size) {
+            sizes[size.key] = { where: DEFAULT_WHERE[size.key], name: DEFAULT_NAMES[size.key] };
+        });
+
+        return { version: SETTING_VERSION, sizes: sizes };
+    }
+
+    /**
+     * A file name as the setting may hold it, or '' when it is not one: a name
+     * with a separator, a drive letter or `..` would put the image outside the
+     * folder the window chose, and the folder is never typed into a name.
+     */
+    function cleanName(value) {
+        var name = String(value === undefined || value === null ? '' : value).trim();
+
+        if (!name || name.length > 120) return '';
+        if (NAME_PROBLEM.test(name)) return '';
+        if (name === '.' || name === '..') return '';
+
+        return name;
+    }
+
+    /**
+     * The setting as this build reads it. A missing or unreadable setting, a
+     * setting from another version, an unknown destination and a name that is
+     * not a file name each fall back one value at a time, so one hand-edited
+     * entry cannot take the rest with it. A stored map is the user's answer: a
+     * size it leaves out is off, and an empty map means every size is off.
+     */
+    function normalizeSetting(value) {
+        var stored = value;
+
+        if (typeof stored === 'string') {
+            try {
+                stored = JSON.parse(stored);
+            } catch (e) {
+                stored = null;
+            }
+        }
+
+        if (!stored || typeof stored !== 'object' || stored.version !== SETTING_VERSION
+            || !stored.sizes || typeof stored.sizes !== 'object') {
+            return defaultSetting();
+        }
+
+        var sizes = {};
+
+        SIZES.forEach(function (size) {
+            var entry = stored.sizes[size.key];
+
+            // A stored map is the user's answer, so a size it leaves out is off
+            // — an empty map means every size is off, not "use the defaults".
+            if (!entry || typeof entry !== 'object') {
+                sizes[size.key] = { where: 'off', name: DEFAULT_NAMES[size.key] };
+                return;
+            }
+
+            sizes[size.key] = {
+                where: WHERE_VALUES.indexOf(entry.where) === -1 ? DEFAULT_WHERE[size.key] : entry.where,
+                name: cleanName(entry.name) || DEFAULT_NAMES[size.key]
+            };
+        });
+
+        return { version: SETTING_VERSION, sizes: sizes };
+    }
+
+    function readCoverSetting() {
+        var stored = null;
+
+        try {
+            if (typeof app !== 'undefined' && app.getValue) stored = app.getValue(SETTING_KEY, null);
+        } catch (e) {
+            stored = null;
+        }
+
+        return normalizeSetting(stored);
+    }
+
+    function writeCoverSetting(setting) {
+        var clean = normalizeSetting(setting);
+
+        try {
+            if (typeof app === 'undefined' || !app.setValue) return false;
+            app.setValue(SETTING_KEY, JSON.stringify(clean));
+        } catch (e) {
+            return false;
+        }
+
+        return true;
+    }
+
+    /**
+     * The sizes the configuration page draws: every size the archive answers
+     * for, with the destination and name the setting holds, and the default
+     * each falls back to. The package writes this list into `config.html`, so
+     * the page carries no list of its own.
+     */
+    function coverSizes() {
+        var setting = readCoverSetting();
+
+        return SIZES.map(function (size) {
+            var entry = setting.sizes[size.key];
+
+            return {
+                key: size.key,
+                label: size.label,
+                name: entry.name,
+                where: entry.where,
+                defaultName: size.name,
+                defaultWhere: DEFAULT_WHERE[size.key]
+            };
+        });
+    }
+
+    /* ------------------------------------------------------------------ *
+     * The archive index
+     * ------------------------------------------------------------------ */
+
+    function makeError(message, code) {
+        var error = new Error(message);
+        error.mbzCode = code || '';
+        return error;
+    }
+
+    function normalizeReleaseId(value) {
+        var id = String(value === undefined || value === null ? '' : value)
+            .replace(/\s+/g, '')
+            .toLowerCase();
+
+        if (!id || id === '0') return '';
+
+        if (/^[0-9a-f]{32}$/.test(id)) {
+            id = id.slice(0, 8) + '-' + id.slice(8, 12) + '-' + id.slice(12, 16) +
+                '-' + id.slice(16, 20) + '-' + id.slice(20);
+        }
+
+        return GUID_RE.test(id) ? id : '';
+    }
+
+    function hostFetch() {
+        return (typeof window !== 'undefined' && window.mbzFetch) || null;
+    }
+
+    function userAgent() {
+        var fetch = hostFetch();
+        return (fetch && fetch.userAgent) || 'LovesMBz ( https://github.com/djnizzi/Loves-MBz )';
+    }
+
+    function cacheGet(kind, id) {
+        var fetch = hostFetch();
+        return (fetch && typeof fetch.cacheGet === 'function') ? fetch.cacheGet(kind, id) : null;
+    }
+
+    function cacheSet(kind, id, value) {
+        var fetch = hostFetch();
+        if (fetch && typeof fetch.cacheSet === 'function') fetch.cacheSet(kind, id, value);
+    }
+
+    function requestOnce(url, timeoutMs) {
+        return new Promise(function (resolve, reject) {
+            var xhr = new XMLHttpRequest();
+            var finished = false;
+            var timer = setTimeout(function () {
+                if (finished) return;
+                finished = true;
+                try { xhr.abort(); } catch (e) {}
+                reject(makeError(_('The Cover Art Archive did not answer in time.'), 'timeout'));
+            }, timeoutMs + 2000);
+
+            function stopTimer() {
+                if (!timer) return;
+                clearTimeout(timer);
+                timer = null;
+            }
+
+            function fail(message, code) {
+                if (finished) return;
+                finished = true;
+                stopTimer();
+                reject(makeError(message, code));
+            }
+
+            xhr.open('GET', url, true);
+            xhr.setRequestHeader('User-Agent', userAgent());
+            xhr.setRequestHeader('Accept', 'application/json');
+            xhr.timeout = timeoutMs;
+
+            xhr.onreadystatechange = function () {
+                if (xhr.readyState !== 4 || finished) return;
+
+                if (typeof window !== 'undefined' && window._cleanUpCalled) {
+                    fail(_('Cancelled.'), 'cancelled');
+                    return;
+                }
+
+                if (xhr.status === 200) {
+                    finished = true;
+                    stopTimer();
+                    resolve(xhr.responseText);
+                } else if (xhr.status === 404) {
+                    fail(_('The Cover Art Archive has no artwork for this release.'), 'no-art');
+                } else if (xhr.status === 503 || xhr.status === 429) {
+                    fail(_('The Cover Art Archive is busy right now. Try again in a moment.'), 'busy');
+                } else if (!xhr.status) {
+                    fail(_('Could not reach coverartarchive.org.'), 'network');
+                } else {
+                    fail(_('The Cover Art Archive returned HTTP ') + xhr.status + '.', 'http');
+                }
+            };
+
+            xhr.ontimeout = function () {
+                fail(_('The Cover Art Archive did not answer in time.'), 'timeout');
+            };
+            xhr.onerror = function () {
+                fail(_('Could not reach coverartarchive.org.'), 'network');
+            };
+
+            try {
+                xhr.send();
+            } catch (e) {
+                fail(String(e && e.message ? e.message : e), 'network');
+            }
+        });
+    }
+
+    /** One archive request, in the lookup queue and at its spacing. */
+    async function requestAsync(url) {
+        var fetch = hostFetch();
+
+        if (!fetch || typeof fetch.enqueueAsync !== 'function'
+            || typeof fetch.awaitSlotAsync !== 'function') {
+            throw makeError(_('The release lookup is not available, so the artwork cannot be read.'), 'no-queue');
+        }
+
+        return fetch.enqueueAsync(async function () {
+            await fetch.awaitSlotAsync();
+
+            var text = await requestOnce(url, 15000);
+
+            try {
+                return JSON.parse(text);
+            } catch (e) {
+                throw makeError(_('The Cover Art Archive returned a response that is not JSON.'), 'bad-response');
+            }
+        });
+    }
+
+    function thumbUrl(thumbnails, key) {
+        if (!thumbnails) return '';
+
+        // `small` and `large` are the deprecated aliases of 250 and 500.
+        if (key === '250') return thumbnails['250'] || thumbnails.small || '';
+        if (key === '500') return thumbnails['500'] || thumbnails.large || '';
+
+        return thumbnails[key] || '';
+    }
+
+    /**
+     * The index as the tab uses it: approved images only, because an image
+     * still awaiting votes is not the cover the community accepted. The size
+     * aliases are folded, so every caller sees `250`, `500` and `1200`.
+     */
+    function parseIndex(payload) {
+        var raw = (payload && Array.isArray(payload.images)) ? payload.images : [];
+        var images = [];
+
+        raw.forEach(function (image) {
+            if (!image || typeof image !== 'object' || image.approved === false) return;
+
+            images.push({
+                id: image.id || '',
+                types: Array.isArray(image.types) ? image.types.slice() : [],
+                front: image.front === true,
+                back: image.back === true,
+                comment: image.comment || '',
+                image: image.image || '',
+                thumbnails: {
+                    '250': thumbUrl(image.thumbnails, '250'),
+                    '500': thumbUrl(image.thumbnails, '500'),
+                    '1200': thumbUrl(image.thumbnails, '1200')
+                }
+            });
+        });
+
+        return { images: images, count: images.length };
+    }
+
+    /** The front image, or the first approved one when none is marked front. */
+    function frontImage(index) {
+        var images = (index && index.images) || [];
+
+        for (var i = 0; i < images.length; i++) {
+            if (images[i].front) return images[i];
+        }
+
+        return images[0] || null;
+    }
+
+    function describeIndex(index) {
+        var image = frontImage(index);
+        var count = (index && index.count) || 0;
+
+        return {
+            count: count,
+            front: !!(image && image.front),
+            hasImage: !!image
+        };
+    }
+
+    /**
+     * Whether the archive is worth asking at all, read from the release lookup.
+     * `artwork: false` is the gate: no request, and the tab says MusicBrainz
+     * reports no art. `front: false` is not a gate — it is a community choice
+     * that can lag the archive, so a release with art is still asked.
+     */
+    function gateFor(release) {
+        var report = (release && release['cover-art-archive']) || null;
+
+        if (!report) return { ask: true, reason: 'unreported', count: 0, front: false };
+
+        if (report.artwork === false) {
+            return { ask: false, reason: 'no-artwork', count: 0, front: false };
+        }
+
+        return {
+            ask: true,
+            reason: report.front === false ? 'no-front' : 'front',
+            count: report.count || 0,
+            front: report.front !== false
+        };
+    }
+
+    /** The sizes to try, the requested one first, then each larger, then the original. */
+    function sizeLadder(sizeKey) {
+        if (sizeKey === 'original') return ['original'];
+
+        var at = THUMB_SIZES.indexOf(sizeKey);
+        if (at === -1) return ['original'];
+
+        return THUMB_SIZES.slice(at).concat(['original']);
+    }
+
+    function urlForSize(image, key) {
+        if (!image) return '';
+        if (key === 'original') return image.image || '';
+
+        return image.thumbnails ? (image.thumbnails[key] || '') : '';
+    }
+
+    /**
+     * The URL for one size, stepping up when the archive does not list that
+     * size. MusicBrainz documents a backlog in thumbnail derivation, so a size
+     * the setting asks for may be absent or may 404: the next larger is used,
+     * then the original, and the caller reports the size actually written.
+     */
+    function chooseImage(index, sizeKey) {
+        var image = frontImage(index);
+        if (!image) return null;
+
+        var ladder = sizeLadder(sizeKey);
+
+        for (var i = 0; i < ladder.length; i++) {
+            var url = urlForSize(image, ladder[i]);
+            if (url) {
+                return {
+                    url: url,
+                    size: ladder[i],
+                    requested: sizeKey,
+                    stepped: ladder[i] !== sizeKey,
+                    tried: ladder.slice(0, i + 1)
+                };
+            }
+        }
+
+        return null;
+    }
+
+    async function fetchIndexAsync(releaseId) {
+        var id = normalizeReleaseId(releaseId);
+
+        if (!id) throw makeError(_('There is no MusicBrainz release ID to read artwork for.'), 'missing-id');
+
+        var remembered = cacheGet('covers', id);
+        if (remembered) return remembered;
+
+        var payload = await requestAsync(ARCHIVE_ROOT + encodeURIComponent(id) + '/');
+        var parsed = parseIndex(payload);
+
+        cacheSet('covers', id, parsed);
+        return parsed;
+    }
+
+    /* ------------------------------------------------------------------ *
+     * Files
+     * ------------------------------------------------------------------ */
+
+    function hostUtils() {
+        try {
+            if (typeof app !== 'undefined' && app.utils) return app.utils;
+        } catch (e) {
+            // no host in this context
+        }
+
+        return (typeof window !== 'undefined' && window.utils) || null;
+    }
+
+    /** One download into a temp file. The bytes never enter the dialog. */
+    async function downloadAsync(url, timeoutMs) {
+        var utils = hostUtils();
+        if (!utils || !utils.web || typeof utils.web.getURLContentAsync !== 'function'
+            || typeof utils.getTempFilePathAsync !== 'function') {
+            throw makeError(_('This MediaMonkey build cannot download artwork.'), 'no-download');
+        }
+
+        if (typeof window !== 'undefined' && window._cleanUpCalled) {
+            throw makeError(_('Cancelled.'), 'cancelled');
+        }
+
+        var file = await utils.getTempFilePathAsync();
+        if (!file) throw makeError(_('MediaMonkey could not give the artwork a temp file.'), 'no-temp-file');
+
+        await utils.web.getURLContentAsync(url, {
+            filePath: file,
+            headers: { 'User-Agent': userAgent(), 'Accept': 'image/*' }
+        });
+
+        return file;
+    }
+
+    /**
+     * Downloads the size asked for, stepping up when that file is not there.
+     * Only a missing file steps up: an unreachable host is the caller's answer,
+     * not a reason to try three more URLs.
+     */
+    async function downloadSizeAsync(index, sizeKey) {
+        var image = frontImage(index);
+        if (!image) throw makeError(_('The Cover Art Archive has no artwork for this release.'), 'no-art');
+
+        var ladder = sizeLadder(sizeKey);
+        var tried = [];
+        var lastError = null;
+
+        for (var i = 0; i < ladder.length; i++) {
+            var url = urlForSize(image, ladder[i]);
+            if (!url) continue;
+
+            try {
+                var file = await downloadAsync(url);
+
+                return {
+                    file: file,
+                    url: url,
+                    size: ladder[i],
+                    requested: sizeKey,
+                    stepped: ladder[i] !== sizeKey,
+                    tried: tried.concat(ladder[i])
+                };
+            } catch (e) {
+                lastError = e;
+                var code = e && e.mbzCode;
+
+                // A thumbnail can 404 while the image exists, so that is a
+                // step, not a failure. Everything else is reported as it is.
+                if (code !== 'no-art' && code !== 'http') throw e;
+
+                tried.push(ladder[i]);
+            }
+        }
+
+        throw lastError || makeError(_('The Cover Art Archive has no artwork for this release.'), 'no-art');
+    }
+
+    function folderOf(path) {
+        var text = String(path === undefined || path === null ? '' : path);
+        if (!text) return '';
+
+        var at = Math.max(text.lastIndexOf('/'), text.lastIndexOf('\\'));
+        if (at <= 0) return '';
+
+        return text.slice(0, at);
+    }
+
+    /**
+     * The folders the selection's files sit in, most frequent first. A tie goes
+     * to the folder the selection reaches first, so the proposal is stable and
+     * never depends on map order. A track with no path on disk is ignored.
+     */
+    function proposeFolder(tracks) {
+        var order = [];
+        var counts = {};
+
+        (tracks || []).forEach(function (track) {
+            var path = typeof track === 'string' ? track : (track && track.path);
+            var folder = folderOf(path);
+
+            if (!folder) return;
+
+            if (!(folder in counts)) {
+                counts[folder] = 0;
+                order.push(folder);
+            }
+
+            counts[folder]++;
+        });
+
+        var folders = order.map(function (folder) {
+            return { path: folder, count: counts[folder] };
+        });
+
+        folders.sort(function (a, b) {
+            if (b.count !== a.count) return b.count - a.count;
+            return order.indexOf(a.path) - order.indexOf(b.path);
+        });
+
+        var total = folders.reduce(function (sum, folder) { return sum + folder.count; }, 0);
+
+        return {
+            folder: folders.length ? folders[0].path : '',
+            count: folders.length ? folders[0].count : 0,
+            total: total,
+            folders: folders
+        };
+    }
+
+    /** `name` as typed when it carries an extension, the image's own when not. */
+    function fileNameFor(sizeKey, name, url) {
+        var base = cleanName(name) || DEFAULT_NAMES[sizeKey] || DEFAULT_NAMES['500'];
+
+        if (IMAGE_EXT.test(base)) return base;
+
+        var extension = '.jpg';
+
+        if (sizeKey === 'original') {
+            var match = IMAGE_EXT.exec(String(url || '').split('?')[0]);
+            if (match) extension = match[0].toLowerCase();
+        }
+
+        return base + extension;
+    }
+
+    function joinPath(folder, name) {
+        var text = String(folder || '');
+        if (!text) return name;
+
+        var last = text.charAt(text.length - 1);
+
+        return (last === '/' || last === '\\') ? text + name : text + '/' + name;
+    }
+
+    function canStoreImages(path) {
+        var utils = hostUtils();
+        if (!utils || typeof utils.canFileStoreImages !== 'function') return true;
+
+        try {
+            return utils.canFileStoreImages(path) !== false;
+        } catch (e) {
+            return true;
+        }
+    }
+
+    /** MediaMonkey's own front-cover mark, whichever shape the host reports. */
+    function isFrontCover(cover) {
+        if (!cover) return false;
+        if (cover.isFront === true) return true;
+        if (typeof cover.coverType === 'string') return cover.coverType.toLowerCase() === 'front';
+
+        return cover.coverType === 0;
+    }
+
+    async function coversOfAsync(track) {
+        if (!track || typeof track.loadCoverListAsync !== 'function') return [];
+
+        try {
+            var list = await track.loadCoverListAsync();
+            return Array.isArray(list) ? list : [];
+        } catch (e) {
+            return [];
+        }
+    }
+
+    /**
+     * The artwork's one write path, beside `applySelectionAsync` rather than
+     * inside it. One download per size, however many tracks are written; then
+     * per track, per size, with each failure reported instead of ending the
+     * run.
+     *
+     * @param {{tracks: Array, folder?: string, replace?: boolean,
+     *   index: object, preloaded?: Object}} plan  the loaded release's archive
+     *        index, and any size the window already downloaded for its preview
+     * @param {Array<{size: string, where: string, name: string}>} choices
+     *        the sizes this press writes, as the tab shows them
+     * @returns {Promise<{tracks: number, choices: Array, tempFiles: Array}>}
+     */
+    async function applyCoverAsync(plan, choices) {
+        var tracks = (plan && plan.tracks) || [];
+        var index = plan && plan.index;
+        var replace = !!(plan && plan.replace);
+        var folder = (plan && plan.folder) || '';
+        var results = [];
+        var tempFiles = [];
+        // The preview is not a second download: a size the window fetched for
+        // it is the file this write uses.
+        var downloads = (plan && plan.preloaded) || {};
+        var usedNames = {};
+
+        for (var c = 0; c < (choices || []).length; c++) {
+            var choice = choices[c] || {};
+            var sizeKey = choice.size;
+            var where = choice.where === 'folder' ? 'folder' : 'tag';
+            var result = {
+                size: sizeKey,
+                where: where,
+                name: '',
+                file: '',
+                written: 0,
+                kept: 0,
+                skipped: 0,
+                skippedFormat: 0,
+                failed: [],
+                refused: '',
+                wroteSize: sizeKey
+            };
+
+            results.push(result);
+
+            if (where === 'folder' && !folder) {
+                result.refused = 'no-folder';
+                continue;
+            }
+
+            try {
+                var downloaded = downloads[sizeKey];
+
+                if (!downloaded) {
+                    downloaded = await downloadSizeAsync(index, sizeKey);
+                    downloads[sizeKey] = downloaded;
+                    tempFiles.push(downloaded.file);
+                }
+
+                result.file = downloaded.file;
+                result.wroteSize = downloaded.size;
+
+                if (where === 'folder') {
+                    result.name = fileNameFor(sizeKey, choice.name, downloaded.url);
+
+                    // Two sizes resolving to one file name share a file: the
+                    // first is written and the second is refused, by name.
+                    if (usedNames[result.name]) {
+                        result.refused = 'name-taken';
+                        continue;
+                    }
+
+                    usedNames[result.name] = sizeKey;
+                }
+
+                for (var t = 0; t < tracks.length; t++) {
+                    var track = tracks[t];
+                    var path = (track && track.path) || '';
+                    var list = await coversOfAsync(track);
+
+                    if (!replace && list.some(isFrontCover)) {
+                        result.kept++;
+                        continue;
+                    }
+
+                    if (where === 'tag' && !canStoreImages(path)) {
+                        result.skipped++;
+                        result.skippedFormat++;
+                        continue;
+                    }
+
+                    try {
+                        if (where === 'tag') {
+                            var cover = await track.addCoverAsync(downloaded.file);
+
+                            if (cover && cover.coverStorage !== 0 && typeof cover.move2TagAsync === 'function') {
+                                await cover.move2TagAsync();
+                            }
+                        } else if (typeof track.addCoverAsync !== 'function') {
+                            throw makeError(_('This track cannot take a cover.'), 'no-cover');
+                        } else {
+                            var saved = joinPath(folder, result.name);
+
+                            // The first track saves the file; the rest point at
+                            // it, so a track in another folder references that
+                            // one file instead of growing a second copy.
+                            if (t === 0 || result.written === 0) {
+                                var folderCover = await track.addCoverAsync(downloaded.file);
+
+                                if (folderCover && typeof folderCover.saveToFileFolder === 'function') {
+                                    await folderCover.saveToFileFolder(folder, result.name, true);
+                                }
+                            } else {
+                                await track.addCoverAsync(saved);
+                            }
+                        }
+
+                        if (typeof track.commitAsync === 'function') await track.commitAsync();
+
+                        result.written++;
+                    } catch (e) {
+                        result.failed.push({
+                            path: path,
+                            message: String(e && e.message ? e.message : e)
+                        });
+                    }
+                }
+            } catch (e) {
+                result.refused = (e && e.mbzCode) ? e.mbzCode : 'download';
+                result.message = String(e && e.message ? e.message : e);
+            }
+        }
+
+        return {
+            tracks: tracks.length,
+            choices: results,
+            tempFiles: tempFiles
+        };
+    }
+
+    window.mbzArt = {
+        coverSizes: coverSizes,
+        readCoverSetting: readCoverSetting,
+        writeCoverSetting: writeCoverSetting,
+        normalizeSetting: normalizeSetting,
+        defaultSetting: defaultSetting,
+        sizes: function () { return SIZES.map(function (size) { return size.key; }); },
+        labelFor: labelFor,
+        parseIndex: parseIndex,
+        gateFor: gateFor,
+        describeIndex: describeIndex,
+        frontImage: frontImage,
+        chooseImage: chooseImage,
+        sizeLadder: sizeLadder,
+        fileNameFor: fileNameFor,
+        proposeFolder: proposeFolder,
+        fetchIndexAsync: fetchIndexAsync,
+        downloadAsync: downloadAsync,
+        downloadSizeAsync: downloadSizeAsync,
+        applyCoverAsync: applyCoverAsync
+    };
+})();

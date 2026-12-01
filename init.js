@@ -54,6 +54,7 @@ var TOOLBAR_ADD_DELAY_MS = 2000;
  * lifetime rule, and it dies with MediaMonkey.
  */
 window.lovesMBzFetchCache = window.lovesMBzFetchCache || {};
+window.lovesMBzFetchCache.covers = window.lovesMBzFetchCache.covers || {};
 
 var refreshTimer = null;
 

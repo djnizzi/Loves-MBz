@@ -1,0 +1,572 @@
+'use strict';
+
+/*
+ * Regression guard for the artwork path (0.9.0).
+ *
+ * Artwork is the add-on's second write path: `mbzArt.applyCoverAsync` writes
+ * cover lists through MediaMonkey's own cover API, and nothing else may write
+ * them. Tags and native fields stay with `mbzApply.applySelectionAsync`, so
+ * this test also pins the split: no cover call on the tag path, no tag write on
+ * the artwork path, and never an album or artist row from either side of the
+ * artwork.
+ *
+ * Run: node tests/cover-path.test.js
+ */
+
+const assert = require('assert');
+const fs = require('fs');
+const path = require('path');
+const vm = require('vm');
+
+const root = path.resolve(__dirname, '..');
+const read = (file) => fs.readFileSync(path.join(root, file), 'utf8');
+
+function stripComments(source) {
+    return source
+        .replace(/\/\*[\s\S]*?\*\//g, '')
+        .replace(/(^|[^:])\/\/.*$/gm, '$1');
+}
+
+global.window = {};
+global._ = (value) => value;
+
+require(path.join(root, 'mbzArt.js'));
+require(path.join(root, 'mbzFetch.js'));
+
+const art = global.window.mbzArt;
+const mbzFetch = global.window.mbzFetch;
+const artCode = stripComments(read('mbzArt.js'));
+const applyCode = stripComments(read('mbzApply.js'));
+
+/* -------------------------------------------------------------------------- *
+ * Source shape
+ * -------------------------------------------------------------------------- */
+
+for (const name of ['coverSizes', 'readCoverSetting', 'writeCoverSetting', 'parseIndex',
+    'chooseImage', 'proposeFolder', 'fileNameFor', 'applyCoverAsync', 'fetchIndexAsync']) {
+    assert.strictEqual(typeof art[name], 'function', name + ' must be exported');
+}
+
+// The split: the tag engine knows nothing about covers, and the artwork engine
+// knows nothing about tags or native fields.
+assert.doesNotMatch(applyCode, /coverartarchive|addCoverAsync|loadCoverListAsync|move2TagAsync/,
+    'mbzApply must not touch cover art');
+assert.doesNotMatch(artCode, /setExtendedTagsAsync|ExtendedTags/,
+    'mbzArt must not write extended tags');
+assert.doesNotMatch(artCode, /commitAsync[\s\S]*?addCoverAsync/,
+    'the artwork path must add a cover before committing the track');
+
+// Library rows belong to mbzMbgid, and a track's own cover list is the only
+// record artwork writes. `applyCovers2AlbumAsync` would put one track's list
+// over the whole album.
+assert.doesNotMatch(artCode, /applyCovers2AlbumAsync|setAlbumGuidAsync|setArtistGuidAsync/,
+    'artwork must never write a library row');
+assert.doesNotMatch(artCode, /\bAlbums\b|\bArtists\b/,
+    'artwork must not name a library table');
+assert.doesNotMatch(artCode, /UPDATE\s+|INSERT\s+INTO/i,
+    'artwork must not write SQL');
+
+// The queue and spacing are shared: the archive is a second host, not a second
+// way of asking.
+assert.strictEqual(typeof mbzFetch.enqueueAsync, 'function', 'the queue must be exported');
+assert.strictEqual(typeof mbzFetch.awaitSlotAsync, 'function', 'the spacing must be exported');
+assert.match(mbzFetch.userAgent, /LovesMBz/, 'the User-Agent must be exported');
+assert.match(artCode, /fetch\.enqueueAsync\(/, 'the archive request must join the queue');
+assert.match(artCode, /fetch\.awaitSlotAsync\(/, 'the archive request must take a slot');
+
+/* -------------------------------------------------------------------------- *
+ * The setting
+ * -------------------------------------------------------------------------- */
+
+const settings = {};
+
+// MediaMonkey's persistent store keeps an object written with setValue but
+// hands back only scalars from getValue, so the object reads as undefined.
+global.app = {
+    getValue: (key, fallback) => {
+        if (!(key in settings)) return fallback;
+        const value = settings[key];
+        return value && typeof value === 'object' ? undefined : value;
+    },
+    setValue: (key, value) => { settings[key] = value; }
+};
+
+const defaults = art.readCoverSetting();
+
+assert.deepStrictEqual(Object.keys(defaults.sizes), ['250', '500', '1200', 'original'],
+    'every size the archive answers for has an entry');
+assert.strictEqual(defaults.sizes['500'].where, 'tag', '500 into the tag by default');
+assert.strictEqual(defaults.sizes['500'].name, 'cover-500');
+assert.strictEqual(defaults.sizes['250'].where, 'off', 'the other sizes are off by default');
+
+const names = art.coverSizes().map((size) => size.name);
+assert.deepStrictEqual(names, ['cover-250', 'cover-500', 'cover-1200', 'cover-original'],
+    'the default names are distinct, so turning a second size on cannot share a file');
+
+assert.deepStrictEqual(art.normalizeSetting({ version: 99, sizes: {} }).sizes['500'].where, 'tag',
+    'a setting from another version falls back to the defaults');
+
+assert.strictEqual(art.normalizeSetting({
+    version: 1,
+    sizes: { '500': { where: 'somewhere', name: 'cover-500' } }
+}).sizes['500'].where, 'tag', 'an unknown destination falls back');
+
+assert.strictEqual(art.normalizeSetting({
+    version: 1,
+    sizes: { '500': { where: 'folder', name: '../../etc/passwd' } }
+}).sizes['500'].name, 'cover-500', 'a name with a separator or .. falls back to the default');
+
+assert.strictEqual(art.normalizeSetting({
+    version: 1,
+    sizes: { '500': { where: 'folder', name: 'front.jpg' } }
+}).sizes['500'].name, 'front.jpg', 'a real name is kept as typed');
+
+const emptyMap = art.normalizeSetting({ version: 1, sizes: {} });
+assert.deepStrictEqual([emptyMap.sizes['250'].where, emptyMap.sizes['500'].where],
+    ['off', 'off'], 'a stored map is the user\'s answer: an empty one means every size off');
+
+const roundTrip = art.normalizeSetting({
+    version: 1,
+    sizes: {
+        '250': { where: 'off', name: 'cover-250' },
+        '500': { where: 'folder', name: 'cover.jpg' },
+        '1200': { where: 'off', name: 'cover-1200' },
+        original: { where: 'tag', name: 'art' }
+    }
+});
+
+assert.strictEqual(roundTrip.sizes['500'].where, 'folder');
+assert.strictEqual(roundTrip.sizes['500'].name, 'cover.jpg');
+assert.strictEqual(roundTrip.sizes.original.name, 'art');
+
+assert.strictEqual(art.writeCoverSetting(roundTrip), true);
+assert.strictEqual(typeof settings.lovesMBzCoverArt, 'string',
+    'the setting is JSON text: the host hands an object back as undefined');
+assert.deepStrictEqual(JSON.parse(settings.lovesMBzCoverArt).sizes['500'],
+    { where: 'folder', name: 'cover.jpg' }, 'the round trip keeps the destination and the name');
+
+// --------------------------------------------------------------------------
+// The archive index
+// --------------------------------------------------------------------------
+
+const index = art.parseIndex({
+    images: [
+        {
+            id: 'pending',
+            approved: false,
+            front: true,
+            image: 'https://archive.org/pending.jpg',
+            thumbnails: { '250': 'https://archive.org/pending-250.jpg' }
+        },
+        {
+            id: 'back',
+            approved: true,
+            front: false,
+            back: true,
+            types: ['Back'],
+            image: 'https://archive.org/back.png',
+            thumbnails: { '250': 'https://archive.org/back-250.jpg', small: 'https://archive.org/back-small.jpg' }
+        },
+        {
+            id: 'front',
+            approved: true,
+            front: true,
+            types: ['Front'],
+            image: 'https://archive.org/front.png',
+            thumbnails: { large: 'https://archive.org/front-large.jpg' }
+        }
+    ]
+});
+
+assert.strictEqual(index.count, 2, 'a pending image is not offered');
+assert.strictEqual(art.frontImage(index).id, 'front', 'the approved front image wins');
+
+const front = art.parseIndex({ images: [{
+    approved: true,
+    front: true,
+    image: 'https://archive.org/original.png',
+    thumbnails: { '500': 'https://archive.org/500.jpg', '1200': 'https://archive.org/1200.jpg' }
+}] });
+
+assert.strictEqual(art.chooseImage(front, '500').size, '500', 'the requested size is used when it exists');
+assert.strictEqual(art.chooseImage(front, '250').size, '500', 'a missing thumbnail steps up to the next size');
+assert.strictEqual(art.chooseImage(front, '250').stepped, true, 'and says it stepped');
+assert.strictEqual(art.chooseImage(front, '1200').size, '1200');
+assert.strictEqual(art.chooseImage({ images: [{
+    approved: true, front: false, image: 'https://archive.org/original.png', thumbnails: {}
+}] }, '500').size, 'original', 'with no thumbnail at all the original is used');
+assert.strictEqual(art.chooseImage({ images: [] }, '500'), null, 'no image, no choice');
+
+assert.deepStrictEqual(art.parseIndex({ images: [{ approved: true, thumbnails: { small: 'a', large: 'b' } }] })
+    .images[0].thumbnails['250'], 'a', 'the deprecated `small` alias reads as 250');
+assert.strictEqual(art.parseIndex({ images: [{ approved: true, thumbnails: { large: 'b' } }] })
+    .images[0].thumbnails['500'], 'b', 'and `large` as 500');
+
+// --------------------------------------------------------------------------
+// The gate
+// --------------------------------------------------------------------------
+
+assert.strictEqual(art.gateFor({ 'cover-art-archive': { artwork: false } }).ask, false,
+    'no artwork reported means no request to the archive');
+assert.strictEqual(art.gateFor({ 'cover-art-archive': { artwork: true, front: false } }).ask, true,
+    'a release with art but no front is still asked: the flag can lag the archive');
+assert.strictEqual(art.gateFor({ 'cover-art-archive': { artwork: true, front: true, count: 3 } }).count, 3,
+    'the release lookup supplies the count, so the tab can say it without asking');
+assert.strictEqual(art.gateFor({}).ask, true, 'a release with no report at all is asked about');
+
+// --------------------------------------------------------------------------
+// Names
+// --------------------------------------------------------------------------
+
+assert.strictEqual(art.fileNameFor('500', 'cover.jpg', 'https://a/500.jpg'), 'cover.jpg',
+    'a typed extension is kept');
+assert.strictEqual(art.fileNameFor('500', 'front', 'https://a/500.jpg'), 'front.jpg',
+    'a missing one is added from the image type');
+assert.strictEqual(art.fileNameFor('500', '', 'https://a/500.jpg'), 'cover-500.jpg',
+    'an empty name is the default');
+assert.strictEqual(art.fileNameFor('original', 'art', 'https://a/front.png'), 'art.png',
+    'the original keeps its own type');
+assert.strictEqual(art.fileNameFor('500', 'a/b.jpg', 'https://a/500.jpg'), 'cover-500.jpg',
+    'a name that is a path is not a file name');
+
+// --------------------------------------------------------------------------
+// The folder proposal
+// --------------------------------------------------------------------------
+
+const proposal = art.proposeFolder([
+    { path: 'C:\\Music\\Abbey Road\\01.mp3' },
+    { path: 'C:\\Music\\Other\\02.mp3' },
+    { path: 'C:\\Music\\Abbey Road\\03.mp3' },
+    { path: 'C:\\Music\\Abbey Road\\04.mp3' },
+    { track: 'no path' }
+]);
+
+assert.strictEqual(proposal.folder, 'C:\\Music\\Abbey Road', 'the most frequent folder wins');
+assert.strictEqual(proposal.count, 3);
+assert.strictEqual(proposal.total, 4, 'a track with no path on disk is ignored');
+assert.deepStrictEqual(proposal.folders.map((f) => f.path),
+    ['C:\\Music\\Abbey Road', 'C:\\Music\\Other'], 'the others are offered beside it');
+
+const tie = art.proposeFolder([{ path: '/music/a/1.mp3' }, { path: '/music/b/2.mp3' }]);
+assert.strictEqual(tie.folder, '/music/a', 'a tie goes to the folder the selection reaches first');
+
+const single = art.proposeFolder([{ path: '/music/a/1.mp3' }, { path: '/music/a/2.mp3' }]);
+assert.strictEqual(single.folders.length, 1, 'a single folder offers no choice');
+
+assert.strictEqual(art.proposeFolder([]).folder, '', 'no paths, no proposal');
+
+// --------------------------------------------------------------------------
+// The configuration page
+// --------------------------------------------------------------------------
+
+const configHtml = read('config.html');
+const configSource = read('config.js');
+const dialogCode = stripComments(read(path.join('dialogs', 'dlgMBzTag.js')));
+const dialogHtml = read(path.join('dialogs', 'dlgMBzTag.html'));
+
+function attributeJson(blob) {
+    return String(blob || '')
+        .replace(/&quot;/g, '"')
+        .replace(/&lt;/g, '<')
+        .replace(/&gt;/g, '>')
+        .replace(/&amp;/g, '&');
+}
+
+// The package writes the engine's own list into the page, so the page carries
+// no list that could drift from it. It is generated with nothing stored, so the
+// comparison is against the defaults.
+delete settings.lovesMBzCoverArt;
+
+const pageCovers = JSON.parse(attributeJson((configHtml.match(/data-covers="([^"]*)"/) || [])[1]));
+assert.deepStrictEqual(pageCovers, art.coverSizes(),
+    'data-covers must be the engine\'s list, size for size (run tools/build-mmip.js to regenerate it)');
+
+assert.match(configSource, /data-covers/, 'the page reads the list the package wrote');
+assert.match(configSource, /function normalizeCovers/, 'the page keeps the setting\'s rule in full');
+assert.match(configSource, /writeCovers\(\{ version: COVER_SETTING_VERSION, sizes: sizes \}\)/,
+    'the page writes the sizes it drew, exactly as they are on screen');
+assert.doesNotMatch(stripComments(configSource), /applyCoverAsync|addCoverAsync|commitAsync/,
+    'the configuration page must not write artwork');
+
+const configSettings = {};
+
+// The same store the engine reads: an object written with setValue comes back
+// as undefined, which is why the value is JSON text.
+global.app = {
+    getValue: (key, fallback) => {
+        if (!(key in configSettings)) return fallback;
+        const value = configSettings[key];
+        return value && typeof value === 'object' ? undefined : value;
+    },
+    setValue: (key, value) => { configSettings[key] = value; }
+};
+
+// The host turns each div into a control, and the page reads it back through
+// controlClass: one shape that serves Checkbox, Dropdown and Edit.
+global.initializeControl = (node) => {
+    node.controlClass = { checked: false, items: [], selectedIndex: 0, value: '' };
+};
+
+function fakeConfigNode(tag) {
+    return {
+        tag,
+        className: '',
+        textContent: '',
+        children: [],
+        style: {},
+        attrs: {},
+        setAttribute(name, value) { this.attrs[name] = value; },
+        getAttribute(name) { return this.attrs[name]; },
+        appendChild(child) { this.children.push(child); return child; },
+        querySelector() { return null; }
+    };
+}
+
+const configDoc = { createElement: (tag) => fakeConfigNode(tag) };
+const rowsHost = Object.assign(fakeConfigNode('div'), { ownerDocument: configDoc });
+
+rowsHost.attrs['data-fields'] = attributeJson((configHtml.match(/data-fields="([^"]*)"/) || [])[1]);
+rowsHost.attrs['data-covers'] = attributeJson((configHtml.match(/data-covers="([^"]*)"/) || [])[1]);
+
+const configPanel = {
+    ownerDocument: configDoc,
+    querySelector: () => rowsHost,
+    appendChild() {}
+};
+
+global.window = {};
+delete require.cache[require.resolve(path.join(root, 'config.js'))];
+require(path.join(root, 'config.js'));
+
+const configInfo = global.window.configInfo;
+
+assert.ok(configInfo && typeof configInfo.load === 'function' && typeof configInfo.save === 'function',
+    'the page defines window.configInfo with load and save');
+
+const WHERE_BY_INDEX = ['off', 'tag', 'folder'];
+const coverRowValue = (row) => WHERE_BY_INDEX[row.where.controlClass.selectedIndex];
+const coverRowName = (row) => row.name.controlClass.value;
+
+configInfo.load(configPanel, {});
+assert.strictEqual(configInfo.covers.length, 4, 'the page draws one row per size the package wrote');
+
+// The page's copy of the setting's rule and the engine's must read every stored
+// value the same way.
+for (const stored of [
+    undefined,
+    { version: 99, sizes: {} },
+    { version: 1, sizes: {} },
+    { version: 1, sizes: { '500': { where: 'folder', name: 'cover.jpg' } } },
+    { version: 1, sizes: { '1200': { where: 'elsewhere', name: '../x.jpg' } } }
+]) {
+    if (stored === undefined) delete configSettings.lovesMBzCoverArt;
+    else configSettings.lovesMBzCoverArt = JSON.stringify(stored);
+
+    configInfo.load(configPanel, {});
+
+    const expected = art.normalizeSetting(stored);
+
+    configInfo.covers.forEach((row) => {
+        assert.strictEqual(coverRowValue(row), expected.sizes[row.key].where,
+            'the page reads ' + JSON.stringify(stored) + ' as the engine does');
+        assert.strictEqual(coverRowName(row), expected.sizes[row.key].name,
+            'and the same file name');
+    });
+}
+
+// The page writes the panel, not a default map: a changed destination and name
+// survive, and a size the reader turned off is written as off.
+configInfo.load(configPanel, {});
+configInfo.covers.forEach((row) => {
+    row.where.controlClass.selectedIndex = row.key === '1200' ? 2 : 0;
+    row.name.controlClass.value = row.key === '1200' ? 'art' : 'ignored';
+});
+configInfo.save();
+
+const savedCovers = art.readCoverSetting();
+assert.strictEqual(savedCovers.sizes['1200'].where, 'folder');
+assert.strictEqual(savedCovers.sizes['1200'].name, 'art');
+assert.strictEqual(typeof configSettings.lovesMBzCoverArt, 'string',
+    'the setting is JSON text: the host hands an object back as undefined');
+
+// --------------------------------------------------------------------------
+// The window
+// --------------------------------------------------------------------------
+
+assert.match(dialogHtml, /data-id="panelCover"/, 'the fourth tab has its mount point');
+assert.match(dialogHtml, /data-id="panelCover"><\/div>/, 'and is a mount point, not a second copy of the panel');
+assert.ok(dialogHtml.indexOf('data-id="panelDiverge"') < dialogHtml.indexOf('data-id="panelCover"'),
+    'Cover art is the last tab');
+
+assert.match(dialogCode, /localRequirejs\('mbzArt'\)/, 'the window loads the artwork engine');
+assert.match(dialogCode, /tabs\.addTab\(_\('Cover art'\)\)/, 'the strip carries the tab');
+assert.match(dialogCode, /tabs\.length !== 4/, 'four tabs, not three');
+assert.match(dialogCode, /panels\[count - 1\]\.appendChild\(UI\.panelCover\)/,
+    'the artwork panel is the fourth tab\'s content');
+assert.match(dialogCode, /function showTab[\s\S]{0,300}'cover'/, 'the fallback bar can show it too');
+assert.match(dialogCode, /function buildTabBar[\s\S]{0,1200}'tabCover'/, 'and draws a button for it');
+
+// The tab reads the archive behind the release's own gate, offers what the
+// setting leaves on, proposes a folder, and writes through the one artwork path.
+assert.match(dialogCode, /art\.gateFor\(/, 'no artwork reported means no request to the archive');
+assert.match(dialogCode, /art\.fetchIndexAsync\(/, 'the index is read through the engine');
+assert.match(dialogCode, /art\.coverSizes\(\)/, 'the setting decides which sizes are offered');
+assert.match(dialogCode, /art\.proposeFolder\(/, 'the folder is proposed from the selection');
+assert.match(dialogCode, /art\.applyCoverAsync\(/, 'artwork is written by the engine');
+assert.match(dialogCode, /preloaded: cover\.preloaded/, 'the preview\'s download is the write\'s download');
+assert.match(dialogCode, /addEventListener\('unload', cleanupCoverTemps\)/,
+    'the temp files are deleted with the window');
+
+// The tab never writes the setting: the configuration page is the only place a
+// destination or a default name is stored.
+assert.doesNotMatch(dialogCode, /writeCoverSetting|lovesMBzCoverArt/,
+    'a name typed in the tab is for this window, never the setting');
+
+// Two buttons, not one Apply: each path keeps its own work and its own report.
+const runApplyCode = dialogCode.slice(dialogCode.indexOf('function runApply'),
+    dialogCode.indexOf('function start'));
+assert.doesNotMatch(runApplyCode, /applyCoverAsync/, 'Apply never writes artwork');
+
+const saveCoverCode = dialogCode.slice(dialogCode.indexOf('function saveCoverArt'),
+    dialogCode.indexOf('function ensureStepButtons'));
+assert.doesNotMatch(saveCoverCode, /applySelectionAsync/, 'Save cover art never writes tags');
+assert.match(saveCoverCode, /setBusy\(true\)/, 'an artwork write locks the window like Apply does');
+
+// --------------------------------------------------------------------------
+// The write path, against fake tracks
+// --------------------------------------------------------------------------
+
+let tempFiles = 0;
+const downloads = [];
+
+global.app.utils = {
+    getTempFilePathAsync: async () => {
+        tempFiles++;
+        return 'C:\\Temp\\cover' + tempFiles + '.jpg';
+    },
+    web: {
+        getURLContentAsync: async (url, options) => { downloads.push({ url, file: options.filePath }); }
+    },
+    canFileStoreImages: (file) => !/\.wav$/i.test(String(file))
+};
+
+global.window.mbzFetch = mbzFetch;
+global.window.mbzArt = art;
+
+function fakeCover(storage) {
+    return {
+        coverStorage: storage,
+        moved: false,
+        move2TagAsync: async function () { this.moved = true; this.coverStorage = 0; },
+        savedTo: '',
+        saveToFileFolder: async function (folder, name) { this.savedTo = folder + '\\' + name; }
+    };
+}
+
+function fakeTrack(file, covers) {
+    return {
+        path: file,
+        covers: covers || [],
+        added: [],
+        commits: 0,
+        loadCoverListAsync: async function () { return this.covers; },
+        addCoverAsync: async function (coverFile) {
+            const cover = fakeCover(coverFile === 'C:\\Temp\\cover1.jpg' ? 1 : 1);
+            cover.source = coverFile;
+            this.added.push(cover);
+            return cover;
+        },
+        commitAsync: async function () { this.commits++; }
+    };
+}
+
+const artIndex = art.parseIndex({ images: [{
+    approved: true,
+    front: true,
+    image: 'https://archive.org/front.png',
+    thumbnails: { '500': 'https://archive.org/front-500.jpg' }
+}] });
+
+(async () => {
+    // One size into the tag, one download for two tracks.
+    const first = fakeTrack('C:\\Music\\A\\01.mp3');
+    const second = fakeTrack('C:\\Music\\A\\02.mp3');
+    const tagRun = await art.applyCoverAsync(
+        { index: artIndex, tracks: [first, second], replace: false },
+        [{ size: '500', where: 'tag', name: 'cover-500' }]
+    );
+
+    assert.strictEqual(downloads.length, 1, 'one download per size, however many tracks');
+    assert.strictEqual(tagRun.choices[0].written, 2, 'both tracks are written');
+    assert.strictEqual(tagRun.tempFiles.length, 1, 'the temp file is named for the window to delete');
+    assert.strictEqual(first.commits, 1, 'one commit per track');
+    assert.strictEqual(first.added[0].moved, true, 'art goes into the tag, not the folder');
+
+    // A front cover already there is kept unless replace is ticked.
+    const covered = fakeTrack('C:\\Music\\A\\03.mp3', [{ coverType: 0 }]);
+    const keptRun = await art.applyCoverAsync(
+        { index: artIndex, tracks: [covered], replace: false },
+        [{ size: '500', where: 'tag', name: 'cover-500' }]
+    );
+
+    assert.strictEqual(keptRun.choices[0].kept, 1, 'a track with a front cover is kept');
+    assert.strictEqual(covered.added.length, 0, 'and nothing is added to it');
+
+    const replacedRun = await art.applyCoverAsync(
+        { index: artIndex, tracks: [covered], replace: true },
+        [{ size: '500', where: 'tag', name: 'cover-500' }]
+    );
+
+    assert.strictEqual(replacedRun.choices[0].written, 1, 'the replace tick writes over it');
+
+    // A format that cannot hold an image is skipped, never written elsewhere.
+    const wav = fakeTrack('C:\\Music\\A\\04.wav', [{ coverType: 0 }]);
+    const wavRun = await art.applyCoverAsync(
+        { index: artIndex, tracks: [wav], replace: true },
+        [{ size: '500', where: 'tag', name: 'cover-500' }]
+    );
+
+    assert.strictEqual(wavRun.choices[0].skippedFormat, 1, 'a WAV is reported as skipped');
+    assert.strictEqual(wav.added.length, 0, 'and is not asked for a tag cover');
+
+    // Two folder sizes with one name: the first file wins, the second is refused.
+    const folderTracks = [fakeTrack('C:\\Music\\A\\05.mp3'), fakeTrack('C:\\Music\\A\\06.mp3')];
+    const folderRun = await art.applyCoverAsync(
+        { index: artIndex, tracks: folderTracks, folder: 'C:\\Music\\A' },
+        [
+            { size: '500', where: 'folder', name: 'cover.jpg' },
+            { size: '1200', where: 'folder', name: 'cover.jpg' }
+        ]
+    );
+
+    assert.strictEqual(folderRun.choices[0].written, 2, 'the first name is written');
+    assert.strictEqual(folderRun.choices[1].refused, 'name-taken',
+        'the second size with the same file name is refused, not overwritten');
+    assert.strictEqual(folderRun.choices[1].written, 0);
+
+    // A folder size with no folder is refused, never written to a guessed path.
+    const noFolder = await art.applyCoverAsync(
+        { index: artIndex, tracks: [fakeTrack('C:\\Music\\A\\07.mp3')], folder: '' },
+        [{ size: '500', where: 'folder', name: 'cover.jpg' }]
+    );
+
+    assert.strictEqual(noFolder.choices[0].refused, 'no-folder');
+
+    // One failing track is reported while the rest still commit.
+    const failing = fakeTrack('C:\\Music\\A\\08.mp3');
+    failing.addCoverAsync = async () => { throw new Error('no'); };
+    const survivor = fakeTrack('C:\\Music\\A\\09.mp3');
+    const mixed = await art.applyCoverAsync(
+        { index: artIndex, tracks: [failing, survivor], replace: true },
+        [{ size: '500', where: 'tag', name: 'cover-500' }]
+    );
+
+    assert.strictEqual(mixed.choices[0].failed.length, 1, 'the failure is kept');
+    assert.strictEqual(mixed.choices[0].written, 1, 'and the other track still writes');
+    assert.strictEqual(survivor.commits, 1);
+
+    console.log('cover-path regression test passed');
+})().catch((error) => {
+    console.error(error);
+    process.exit(1);
+});

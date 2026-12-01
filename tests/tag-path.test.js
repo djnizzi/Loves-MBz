@@ -1957,11 +1957,12 @@ global.app = {
         'text that will not parse falls back to every field');
     global.app.getValue = getSetting;
 
-    // The window: three panels over the one scrolling column. The strip itself
+    // The window: four panels over the one scrolling column. The strip itself
     // is not in the page — the script hands the panels to the host's Tabs
     // control, or draws its own bar — so an installed page that predates the
-    // split gets the same three panels. The tag editor's tab went in 0.7.2;
-    // the strip of library buttons that shared it has a tab of its own.
+    // split gets the same four panels. The tag editor's tab went in 0.7.2; the
+    // strip of library buttons that shared it has a tab of its own, and 0.9.0
+    // appends Cover art.
     assert.doesNotMatch(dialogHtml, /data-id="tabBar"|data-tab=/,
         'the tab strip is drawn by the script, never pinned in a page an install may keep');
 
@@ -2055,18 +2056,22 @@ global.app = {
     assert.match(dialogCode, /setAttribute\('data-control-class', 'Tabs'\)/,
         'the strip is the host\'s Tabs control');
     assert.match(dialogCode, /tabs\.addTab\(_\(/, 'one tab per panel');
-    assert.match(dialogCode, /panels\[count - 3\]\.appendChild\(UI\.panelChanges\)/,
+    assert.match(dialogCode, /panels\[count - 4\]\.appendChild\(UI\.panelChanges\)/,
         'the first panel is the first tab\'s content');
-    assert.match(dialogCode, /panels\[count - 2\]\.appendChild\(UI\.panelTagSet\)/,
+    assert.match(dialogCode, /panels\[count - 3\]\.appendChild\(UI\.panelTagSet\)/,
         'the catalogue is the second tab\'s content');
-    assert.match(dialogCode, /panels\[count - 1\]\.appendChild\(UI\.panelDiverge\)/,
+    assert.match(dialogCode, /panels\[count - 2\]\.appendChild\(UI\.panelDiverge\)/,
         'the strip is the third tab\'s content');
-    assert.match(dialogCode, /tabs\.addTab\(_\('Fields to write'\)\);\s*tabs\.addTab\(_\('Tags vs\. Library'\)\)/,
-        'the strip is the last tab, after the catalogue');
+    assert.match(dialogCode, /panels\[count - 1\]\.appendChild\(UI\.panelCover\)/,
+        'cover art is the fourth tab\'s content');
+    assert.match(dialogCode, /tabs\.addTab\(_\('Fields to write'\)\);\s*tabs\.addTab\(_\('Tags vs\. Library'\)\);/,
+        'the strip is the third tab, after the catalogue');
+    assert.match(dialogCode, /tabs\.addTab\(_\('Cover art'\)\)/,
+        'cover art is appended after Tags vs. Library');
     assert.doesNotMatch(dialogCode, /tabs\.addTab\(_\('MusicBrainz tags'\)\)/,
         'the tags are not a tab of their own');
     assert.match(dialogCode, /while \(tabs\.length\) tabs\.closeTab\(tabs\.items\[0\]\)/,
-        'a starting tab the control brings is cleared, so the window draws exactly three');
+        'a starting tab the control brings is cleared, so the window draws exactly four');
     assert.match(dialogCode,
         /querySelector\('\[data-id="panelTags"\]'\)[\s\S]{0,600}?removeNode\(staleTags\)/,
         'a page installed with the tag panel drops it; the strip already has its tab');
@@ -2107,7 +2112,7 @@ global.app = {
     // ever unreachable.
     assert.match(dialogCode, /if \(!UI\.tabs && !UI\.tabBar && !buildHostTabs\(\)\) buildTabBar\(\)/,
         'the drawn bar is the fallback, not the only way in');
-    assert.match(dialogCode, /function buildHostTabs[\s\S]{0,900}?removeNode\(host\)[\s\S]{0,900}?return false;/,
+    assert.match(dialogCode, /function buildHostTabs[\s\S]{0,1600}?removeNode\(host\)[\s\S]{0,1600}?return false;/,
         'a host without the control leaves the window as it was found');
     assert.match(dialogCode, /getAttribute\('data-tab'\)/,
         'the fallback bar still names the panel it shows');
@@ -2130,8 +2135,8 @@ global.app = {
         'the page outlives an open, so the listener is registered once');
     assert.match(dialogCode, /function buildHostTabs[\s\S]{0,1500}?data-id="tabsHost"/,
         'a page kept from an earlier open is adopted, not given a second strip');
-    assert.match(dialogCode, /function buildHostTabs[\s\S]{0,2600}?if \(tabs\.length !== 3\)/,
-        'an adopted strip already has its three tabs');
+    assert.match(dialogCode, /function buildHostTabs[\s\S]{0,2600}?if \(tabs\.length !== 4\)/,
+        'an adopted strip already has its four tabs');
 
     assert.match(dialogCode, /function renderFields\(plan\)[\s\S]*?isOffered\(field\.key\)/,
         'Fields to write offers only the saved set');

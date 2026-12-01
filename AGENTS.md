@@ -63,17 +63,51 @@ one bad track is reported and the rest still commit. Do not add a second
 `setExtendedTagsAsync` call, a per-field commit loop, or a `Promise.all` over
 tracks.
 
-## Run the guard
+## 0.9.0: cover art is a second write path, beside the first
+
+Tags and covers are different records, written through different host APIs,
+with different failure modes. They stay apart on purpose, and the window gives
+each its own button.
+
+The contract:
+
+1. **One writer.** `mbzArt.applyCoverAsync` is the only code that adds, moves,
+   saves or commits a cover. Nothing else calls `addCoverAsync`,
+   `move2TagAsync`, `saveToFileFolder` or `applyCovers2AlbumAsync`.
+2. **Its own button.** **Save cover art** calls it. **Apply** never writes
+   artwork, and `saveCoverArt` never calls `applySelectionAsync`; neither runs
+   the other's work or reports the other's failure.
+3. **No tags, no library rows.** `mbzArt.js` writes no native field, no
+   `ExtendedTags`, no `Albums` or `Artists` row, and never calls
+   `setAlbumGuidAsync` or `setArtistGuidAsync`. Covers are written per selected
+   track — the album-wide cover API is never called — so a selection outside the
+   library gets its art in its own file and nowhere else.
+4. **The setting belongs to the configuration page.** `lovesMBzCoverArt` is read
+   by the engine and the tab and written by `config.js` alone. A name typed in
+   the tab applies to that window's press and is gone with it.
+5. **The archive is asked like MusicBrainz.** Through `mbzFetch.enqueueAsync`
+   and `awaitSlotAsync`, with its own errors, and only when the release lookup's
+   `cover-art-archive.artwork` is not false.
+6. **Nothing is replaced by default.** A track with a front cover is kept unless
+   the tab's replace tick is set, and that tick is never stored.
+7. **The bytes are never kept.** A size is downloaded into `getTempFilePathAsync`
+   and deleted when the window closes; the preview's file is the file the write
+   uses.
+
+## Run the guards
 
 ```bash
 node tests/tag-path.test.js
+node tests/cover-path.test.js
 ```
 
 The test checks the source shape (one write path, no `propertiesTabs`, the
 action and toolbar wiring), scope resolution, field aggregation, the native →
 tags → commit order, one tag write per track, per-track failure isolation, tag
 edits, and the 0.4.x invariants (`discNumberInt`, no `SCRIPT`, alias collapse).
-The packager runs it before building, and refuses to package when it fails.
+The tag guard checks the tag path; the cover guard checks the artwork path, the
+setting, the generated configuration list and the split between the two. The
+packager runs both before building, and refuses to package when either fails.
 
 ## Build the package
 
@@ -81,7 +115,7 @@ The packager runs it before building, and refuses to package when it fails.
 node tools/build-mmip.js
 ```
 
-The packager runs `tests/tag-path.test.js` first and stops when it fails, then
+The packager runs both guards first and stops when either fails, then
 copies the sources into a temporary folder, fills the `BUILD_TIME` slot in
 `dialogs/dlgMBzTag.js` (in the copy and in the source, so a copied dialog reports
 the same build), and writes the package — `LovesMBz.mmip`, or

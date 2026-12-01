@@ -15,6 +15,7 @@
 
 localRequirejs('mbzFetch');
 localRequirejs('mbzApply');
+localRequirejs('mbzArt');
 localRequirejs('mbzMbgid');
 
 /*
@@ -23,11 +24,11 @@ localRequirejs('mbzMbgid');
  * MediaMonkey only accepts a three-number manifest version, so a test build
  * carries its channel separately, so a test build names it there.
  */
-var ADDON_VERSION = '0.8.0';
-var BUILD_CHANNEL = '';      // '' for a release build
+var ADDON_VERSION = '0.9.0';
+var BUILD_CHANNEL = 'rc1';   // '' for a release build
 
 /* Filled in by tools/build-mmip.js; empty when the dialog runs from source. */
-var BUILD_TIME = '2026-12-01 18:24';
+var BUILD_TIME = '2026-12-01 18:35';
 
 /* Restored whenever a release finally loads, so an error note does not linger. */
 var DEFAULT_NOTE = _('Nothing is written until Apply. Closing the window writes nothing.');
@@ -224,6 +225,7 @@ function init(params) {
 
     var apply = window.mbzApply;
     var fetch = window.mbzFetch;
+    var art = window.mbzArt;
     var mbz = window.mbzMbgid;
 
     var sourceList = (params && params.tracks) || null;
@@ -261,6 +263,7 @@ function init(params) {
         trackRows: qid('trackRows'),
         divergeBar: qid('divergeBar'),
         panelDiverge: qid('panelDiverge'),
+        panelCover: qid('panelCover'),
         divergeStatus: qid('divergeStatus'),
         divergeSpinner: qid('divergeSpinner'),
         divergeStatusText: qid('divergeStatusText'),
@@ -270,7 +273,11 @@ function init(params) {
         applyStatus: qid('applyStatus'),
         panelChanges: qid('panelChanges'),
         panelTagSet: qid('panelTagSet'),
-        note: qid('note')
+        note: qid('note'),
+        // Built by ensureCoverPanel(): the panel is a mount point in the page
+        // and the rows are drawn here, so a page older than the tab gets the
+        // same one instead of a second, thinner copy.
+        coverPanelMounted: false
     };
 
     var state = {
@@ -1919,15 +1926,19 @@ function init(params) {
         // them, and listens for the switch itself.
         if (UI.tabs) return;
 
-        var panel = (name === 'tagSet' || name === 'diverge') ? name : 'changes';
+        var panel = (name === 'tagSet' || name === 'diverge' || name === 'cover')
+            ? name
+            : 'changes';
 
         show(UI.panelChanges, panel === 'changes');
         show(UI.panelDiverge, panel === 'diverge');
         show(UI.panelTagSet, panel === 'tagSet');
+        show(UI.panelCover, panel === 'cover');
 
         if (UI.tabChanges) UI.tabChanges.classList.toggle('mbzTabActive', panel === 'changes');
         if (UI.tabDiverge) UI.tabDiverge.classList.toggle('mbzTabActive', panel === 'diverge');
         if (UI.tabTagSet) UI.tabTagSet.classList.toggle('mbzTabActive', panel === 'tagSet');
+        if (UI.tabCover) UI.tabCover.classList.toggle('mbzTabActive', panel === 'cover');
 
         // The column's height is fixed, so it is measured again now that the
         // other panels are under it.
@@ -2028,7 +2039,7 @@ function init(params) {
 
     /**
      * The host's own tab strip, the one the properties modal draws: a `Tabs`
-     * control with one content panel per tab. The window hands it the three
+     * control with one content panel per tab. The window hands it the four
      * panels it already has, so the cards, their wiring and the one scrolling
      * column stay exactly as they are and only the strip is the host's.
      *
@@ -2036,7 +2047,8 @@ function init(params) {
      *          falls back to its own bar, so no panel is ever unreachable.
      */
     function buildHostTabs() {
-        if (!UI.scrollColumn || !UI.panelChanges || !UI.panelDiverge || !UI.panelTagSet) return false;
+        if (!UI.scrollColumn || !UI.panelChanges || !UI.panelDiverge || !UI.panelTagSet
+            || !UI.panelCover) return false;
         if (typeof document === 'undefined' || typeof initializeControl !== 'function') return false;
 
         // The host keeps this page between opens, so the strip and its control
@@ -2054,6 +2066,7 @@ function init(params) {
             if (UI.panelChanges.parentNode !== UI.scrollColumn) UI.scrollColumn.appendChild(UI.panelChanges);
             if (UI.panelDiverge.parentNode !== UI.scrollColumn) UI.scrollColumn.appendChild(UI.panelDiverge);
             if (UI.panelTagSet.parentNode !== UI.scrollColumn) UI.scrollColumn.appendChild(UI.panelTagSet);
+            if (UI.panelCover.parentNode !== UI.scrollColumn) UI.scrollColumn.appendChild(UI.panelCover);
             removeNode(host);
             host = null;
         }
@@ -2079,11 +2092,11 @@ function init(params) {
             return false;
         }
 
-        // A control from an earlier open already carries all three tabs and
+        // A control from an earlier open already carries all four tabs and
         // their panels; a fresh one may arrive with a starting tab of its own.
-        // Either way this window draws exactly the three tabs it has panels
+        // Either way this window draws exactly the four tabs it has panels
         // for.
-        if (tabs.length !== 3) {
+        if (tabs.length !== 4) {
             if (tabs.length && typeof tabs.closeTab === 'function') {
                 while (tabs.length) tabs.closeTab(tabs.items[0]);
             }
@@ -2092,6 +2105,7 @@ function init(params) {
                 tabs.addTab(_('ID and changes'));
                 tabs.addTab(_('Fields to write'));
                 tabs.addTab(_('Tags vs. Library'));
+                tabs.addTab(_('Cover art'));
             } catch (e) {
                 removeNode(host);
                 return false;
@@ -2101,7 +2115,7 @@ function init(params) {
         var panels = tabs.panels || [];
         var count = panels.length;
 
-        if (count < 3) {
+        if (count < 4) {
             removeNode(host);
             return false;
         }
@@ -2111,9 +2125,11 @@ function init(params) {
         clearHidden(UI.panelChanges);
         clearHidden(UI.panelDiverge);
         clearHidden(UI.panelTagSet);
-        panels[count - 3].appendChild(UI.panelChanges);
-        panels[count - 2].appendChild(UI.panelTagSet);
-        panels[count - 1].appendChild(UI.panelDiverge);
+        clearHidden(UI.panelCover);
+        panels[count - 4].appendChild(UI.panelChanges);
+        panels[count - 3].appendChild(UI.panelTagSet);
+        panels[count - 2].appendChild(UI.panelDiverge);
+        panels[count - 1].appendChild(UI.panelCover);
 
         UI.tabsHost = host;
         UI.tabs = tabs;
@@ -2173,20 +2189,24 @@ function init(params) {
         var changes = makeNode('div', 'button mbzButton mbzTab mbzTabActive', 'tabChanges', _('ID and changes'));
         var tagSet = makeNode('div', 'button mbzButton mbzTab', 'tabTagSet', _('Fields to write'));
         var diverge = makeNode('div', 'button mbzButton mbzTab', 'tabDiverge', _('Tags vs. Library'));
+        var coverTab = makeNode('div', 'button mbzButton mbzTab', 'tabCover', _('Cover art'));
 
         changes.setAttribute('data-tab', 'changes');
         diverge.setAttribute('data-tab', 'diverge');
         tagSet.setAttribute('data-tab', 'tagSet');
+        coverTab.setAttribute('data-tab', 'cover');
 
         bar.appendChild(changes);
         bar.appendChild(tagSet);
         bar.appendChild(diverge);
+        bar.appendChild(coverTab);
         host.insertBefore(bar, UI.scrollColumn);
 
         UI.tabBar = bar;
         UI.tabChanges = changes;
         UI.tabDiverge = diverge;
         UI.tabTagSet = tagSet;
+        UI.tabCover = coverTab;
     }
 
     /**
@@ -2196,6 +2216,755 @@ function init(params) {
      * loaded at start-up, and an install has to show the buttons without a
      * restart.
      */
+    /* ---------------------------------------------------------------- *
+     * Cover art (0.9.0)
+     * ---------------------------------------------------------------- */
+
+    /*
+     * The fourth tab. Artwork is a second write path with its own button:
+     * tags and covers are different records with different failure modes, so
+     * Save cover art never runs Apply's work and Apply never runs its own.
+     * The setting decides which sizes are offered; a tick here decides what
+     * this one press writes, exactly as a field tick does.
+     */
+    var cover = {
+        releaseId: '',
+        phase: 'idle',          // idle, loading, ready, none, error
+        gate: null,
+        index: null,
+        message: '',
+        choices: [],
+        folder: '',
+        folders: [],
+        folderTotal: 0,
+        libraryLine: '',
+        libraryHasFront: false,
+        replace: false,
+        preloaded: {},
+        previewFile: '',
+        result: '',
+        retryable: false,
+        busy: false,
+        token: 0
+    };
+
+    var coverTempFiles = [];
+
+    /** MediaMonkey reads a local file through a `file:///` URL. */
+    function fileUrl(path) {
+        var text = String(path || '').replace(/\\/g, '/');
+
+        if (!text) return '';
+        if (/^file:\/\//i.test(text)) return text;
+
+        return 'file:///' + text.replace(/^\/+/, '');
+    }
+
+    function rememberCoverTemp(files) {
+        (files || []).forEach(function (file) {
+            if (file && coverTempFiles.indexOf(file) === -1) coverTempFiles.push(file);
+        });
+    }
+
+    /** Best effort: a temp file the host will not delete is the OS's to sweep. */
+    function deleteTempFile(file) {
+        try {
+            if (typeof app !== 'undefined' && app.utils && typeof app.utils.deleteFileAsync === 'function') {
+                app.utils.deleteFileAsync(file);
+            }
+        } catch (e) {
+            // nothing to report: the file is in the system temp folder
+        }
+    }
+
+    function cleanupCoverTemps() {
+        var files = coverTempFiles.slice();
+
+        coverTempFiles = [];
+        cover.preloaded = {};
+        cover.previewFile = '';
+        files.forEach(deleteTempFile);
+    }
+
+    /** A host checkbox, or a plain one when the host will not make it. */
+    function coverCheckbox(checked) {
+        var box = makeNode('div', 'mbzCoverBox');
+
+        box.setAttribute('data-control-class', 'Checkbox');
+
+        if (typeof initializeControl === 'function') initializeControl(box);
+
+        if (box.controlClass) {
+            box.controlClass.checked = !!checked;
+            return box;
+        }
+
+        var input = document.createElement('input');
+        input.type = 'checkbox';
+        input.checked = !!checked;
+        box.appendChild(input);
+
+        return box;
+    }
+
+    function coverChecked(box) {
+        if (!box) return false;
+        if (box.controlClass) return !!box.controlClass.checked;
+
+        var input = box.querySelector ? box.querySelector('input') : null;
+
+        return !!(input && input.checked);
+    }
+
+    /** The host's Dropdown, or a plain select, for the folders offered. */
+    function coverFolderDropdown(doc, folders) {
+        var node = makeNode('div', 'mbzCoverFolderPick', 'coverFolderPick');
+
+        node.setAttribute('data-control-class', 'Dropdown');
+
+        if (typeof initializeControl === 'function') initializeControl(node);
+
+        if (node.controlClass && node.controlClass.items) {
+            node.controlClass.items = folders.map(function (folder) { return folder.path; });
+            node.controlClass.selectedIndex = 0;
+            return node;
+        }
+
+        var select = doc.createElement('select');
+
+        folders.forEach(function (folder) {
+            var option = doc.createElement('option');
+            option.value = folder.path;
+            option.textContent = folder.path;
+            select.appendChild(option);
+        });
+
+        node.appendChild(select);
+
+        return node;
+    }
+
+    function coverFolderValue() {
+        if (cover.folders.length < 2) return cover.folder;
+
+        var node = UI.coverFolderPick;
+        if (!node) return cover.folder;
+
+        if (node.controlClass) {
+            var at = parseInt(node.controlClass.selectedIndex, 10);
+            if (at >= 0 && at < cover.folders.length) return cover.folders[at].path;
+            return cover.folder;
+        }
+
+        var select = node.querySelector ? node.querySelector('select') : null;
+
+        return select && select.value ? select.value : cover.folder;
+    }
+
+    function coverTrackList() {
+        var entries = (state.plan && state.plan.entries) || [];
+        var tracks = [];
+
+        entries.forEach(function (entry) {
+            if (entry && entry.track && !tracks.some(function (known) { return known === entry.track; })) {
+                tracks.push(entry.track);
+            }
+        });
+
+        if (tracks.length) return tracks;
+
+        return ((state.scope && state.scope.tracks) || []).slice();
+    }
+
+    /**
+     * The panel: preview, the library's own cover, one row per offered size,
+     * the folder, the replace tick, Save cover art and its line. It is built
+     * here rather than written into the page, so an install whose page predates
+     * the tab gets the same panel.
+     */
+    function buildCoverPanel(host) {
+        var panel = host || makeNode('div', 'mbzPanel mbzSection mbzHidden', 'panelCover');
+
+        panel.textContent = '';
+
+        var status = makeNode('div', 'mbzInfo mbzCoverStatus', 'coverStatus');
+        var previewRow = makeNode('div', 'flex row mbzCoverPreviewRow mbzHidden', 'coverPreviewRow');
+        var preview = makeNode('img', 'mbzCoverPreview', 'coverPreview');
+        var previewText = makeNode('div', 'mbzCoverPreviewText', 'coverPreviewText');
+        var heading = makeNode('div', 'mbzCoverHeading', 'coverHeading');
+        var library = makeNode('div', 'mbzNote', 'coverLibrary');
+        var scopeLine = makeNode('div', 'mbzNote mbzHidden', 'coverScope');
+        var table = makeNode('table', 'mbzTable mbzHidden', 'coverTable');
+        var thead = makeNode('thead');
+        var head = makeNode('tr');
+        var body = makeNode('tbody', '', 'coverRows');
+        var folderRow = makeNode('div', 'flex row mbzCoverFolderRow mbzHidden', 'coverFolderRow');
+        var folderLine = makeNode('div', 'mbzNote mbzCoverFolderLine', 'coverFolderLine');
+        var nameNote = makeNode('div', 'mbzNote mbzCoverNameNote', 'coverNameNote',
+            _('These names apply to this window; set them for every album in Tools \u2192 Addons \u2192 Loves MBz \u2192 Configure.'));
+        var replaceRow = makeNode('div', 'flex row mbzCoverReplace mbzHidden', 'coverReplaceRow');
+        var replaceBox = coverCheckbox(false);
+        var replaceLabel = makeNode('label', '', '', _('Replace the front cover the library already has'));
+        var actions = makeNode('div', 'flex row mbzCoverActions');
+        var button = makeNode('div', 'button mbzButton mbzPrimary', 'btnSaveCover', _('Save cover art'));
+        var retry = makeNode('div', 'button mbzButton mbzHidden', 'btnCoverRetry', _('Try again'));
+        var result = makeNode('div', 'mbzInfo fill', 'coverResult');
+
+        ['Size', 'Where it goes', 'File name', 'Resolution', 'Write'].forEach(function (title) {
+            head.appendChild(makeNode('th', '', '', title));
+        });
+
+        thead.appendChild(head);
+        table.appendChild(thead);
+        table.appendChild(body);
+        previewRow.appendChild(preview);
+        previewText.appendChild(heading);
+        previewText.appendChild(library);
+        previewText.appendChild(scopeLine);
+        previewRow.appendChild(previewText);
+        folderRow.appendChild(folderLine);
+        replaceRow.appendChild(replaceBox);
+        replaceRow.appendChild(replaceLabel);
+        actions.appendChild(button);
+        actions.appendChild(retry);
+        actions.appendChild(result);
+
+        panel.appendChild(status);
+        panel.appendChild(previewRow);
+        panel.appendChild(table);
+        panel.appendChild(folderRow);
+        panel.appendChild(nameNote);
+        panel.appendChild(replaceRow);
+        panel.appendChild(actions);
+
+        UI.panelCover = panel;
+        UI.coverStatus = status;
+        UI.coverPreviewRow = previewRow;
+        UI.coverPreview = preview;
+        UI.coverHeading = heading;
+        UI.coverLibrary = library;
+        UI.coverScope = scopeLine;
+        UI.coverTable = table;
+        UI.coverRows = body;
+        UI.coverFolderRow = folderRow;
+        UI.coverFolderLine = folderLine;
+        UI.coverReplaceRow = replaceRow;
+        UI.coverReplaceBox = replaceBox;
+        UI.coverReplaceLabel = replaceLabel;
+        UI.btnSaveCover = button;
+        UI.btnCoverRetry = retry;
+        UI.coverResult = result;
+        UI.coverPanelMounted = true;
+
+        window.localListen(button, 'click', saveCoverArt);
+        window.localListen(retry, 'click', function () { refreshCoverAsync(); });
+        window.localListen(replaceBox, 'click', function () {
+            cover.replace = coverChecked(replaceBox);
+        });
+        if (folderRow) window.localListen(UI.coverFolderPick || folderRow, 'change', function () {
+            cover.folder = coverFolderValue();
+        });
+
+        return panel;
+    }
+
+    function ensureCoverPanel() {
+        if (typeof document === 'undefined') return;
+
+        if (!UI.panelCover) {
+            var panel = makeNode('div', 'mbzPanel mbzSection mbzHidden', 'panelCover');
+
+            if (UI.scrollColumn) UI.scrollColumn.appendChild(panel);
+            UI.panelCover = panel;
+        }
+
+        if (!UI.coverPanelMounted || !UI.coverRows) buildCoverPanel(UI.panelCover);
+    }
+
+    function setCoverResult(text) {
+        cover.result = text || '';
+        if (UI.coverResult) UI.coverResult.textContent = cover.result;
+    }
+
+    function setCoverMessage(text, retryable) {
+        cover.message = text || '';
+        cover.retryable = !!retryable;
+        if (UI.coverStatus) UI.coverStatus.textContent = cover.message;
+        if (UI.btnCoverRetry) show(UI.btnCoverRetry, cover.retryable);
+    }
+
+    function coverDestinationText(where) {
+        return where === 'folder' ? _('Into the album folder') : _('Into the tag');
+    }
+
+    function coverResolutionText(choice) {
+        if (!choice || !choice.url) return _('not in the archive');
+
+        var nominal = choice.wroteSize === 'original' ? _('original') : choice.wroteSize + ' px';
+
+        return choice.stepped
+            ? sprintf(_('%s (asked for %s)'), nominal, choice.size + ' px')
+            : nominal;
+    }
+
+    /** One row per size the setting leaves on, with its tick for this write. */
+    function renderCoverRows() {
+        if (!UI.coverRows) return;
+
+        UI.coverRows.textContent = '';
+
+        cover.choices.forEach(function (choice) {
+            var row = document.createElement('tr');
+            var nameCell = document.createElement('td');
+            var name = document.createElement('div');
+
+            name.className = 'mbzCoverName';
+            name.setAttribute('data-control-class', 'Edit');
+
+            if (typeof initializeControl === 'function') initializeControl(name);
+
+            if (name.controlClass) {
+                name.controlClass.value = choice.name;
+            } else {
+                var input = document.createElement('input');
+                input.type = 'text';
+                input.value = choice.name;
+                name.appendChild(input);
+            }
+
+            if (choice.where !== 'folder') {
+                name.title = _('Only a size saved in the folder uses a file name.');
+            }
+
+            nameCell.appendChild(name);
+            row.appendChild(mbzTagCell(art.labelFor(choice.size)));
+            row.appendChild(mbzTagCell(coverDestinationText(choice.where)));
+            row.appendChild(nameCell);
+            row.appendChild(mbzTagCell(coverResolutionText(choice), 'mbzNowrap'));
+
+            var tickCell = document.createElement('td');
+            var box = coverCheckbox(!!choice.ticked);
+
+            tickCell.appendChild(box);
+            row.appendChild(tickCell);
+
+            choice.box = box;
+            choice.nameField = name;
+            UI.coverRows.appendChild(row);
+        });
+    }
+
+    /**
+     * Draws whatever state the tab is in. It always says something: no art
+     * reported, art with no front, an unreachable archive, or every size off.
+     */
+    function renderCover() {
+        if (!UI.panelCover) return;
+
+        var ready = cover.phase === 'ready';
+        var loading = cover.phase === 'loading';
+
+        show(UI.coverTable, ready);
+        show(UI.coverPreviewRow, ready);
+        show(UI.coverNameNote, ready);
+        show(UI.coverReplaceRow, ready && cover.libraryHasFront);
+        show(UI.btnSaveCover, ready && !state.readOnly);
+        show(UI.coverResult, ready || !!cover.result);
+
+        if (UI.coverStatus) UI.coverStatus.textContent = cover.message;
+        if (UI.btnCoverRetry) show(UI.btnCoverRetry, cover.retryable);
+        if (UI.coverLibrary) UI.coverLibrary.textContent = cover.libraryLine;
+
+        if (UI.coverScope) {
+            var tagOnly = !!(state.scope && state.scope.tagOnly);
+
+            UI.coverScope.textContent = tagOnly
+                ? _('These files are not in the library, so the artwork goes into their own tags or their folder.')
+                : '';
+            show(UI.coverScope, tagOnly);
+        }
+
+        if (!ready) {
+            if (UI.coverHeading) UI.coverHeading.textContent = '';
+            if (UI.coverFolderRow) show(UI.coverFolderRow, false);
+            return;
+        }
+
+        var title = cover.index && cover.index.images && cover.index.images.length
+            ? (state.hasRelease && state.release ? mbzTagText(state.release.title) : '')
+            : '';
+
+        if (UI.coverHeading) UI.coverHeading.textContent = title;
+
+        if (UI.coverPreview && cover.previewFile) {
+            UI.coverPreview.src = fileUrl(cover.previewFile);
+            UI.coverPreview.alt = _('Cover art');
+        }
+
+        renderCoverRows();
+
+        var toFolder = cover.choices.some(function (choice) { return choice.where === 'folder'; });
+        show(UI.coverFolderRow, toFolder);
+
+        if (toFolder && UI.coverFolderLine) {
+            var proposal = { folder: cover.folder, count: 0, total: cover.folderTotal, folders: cover.folders };
+            var chosen = cover.folder;
+
+            cover.folders.forEach(function (folder) {
+                if (folder.path === chosen) proposal.count = folder.count;
+            });
+
+            UI.coverFolderLine.textContent = sprintf(_('%s \u2014 %s of %s'),
+                chosen || _('no folder'), proposal.count, countLabel(proposal.total, _('track'), _('tracks')));
+
+            var pickHost = UI.coverFolderRow;
+
+            if (UI.coverFolderPick) removeNode(UI.coverFolderPick);
+
+            if (cover.folders.length > 1) {
+                UI.coverFolderPick = coverFolderDropdown(document, cover.folders);
+                pickHost.appendChild(UI.coverFolderPick);
+            } else {
+                UI.coverFolderPick = null;
+            }
+        }
+
+        if (UI.btnSaveCover) UI.btnSaveCover.classList.toggle('mbzDisabled', cover.busy || state.busy);
+    }
+
+    /** The first selected track's own cover list: what the library already has. */
+    function refreshCoverLibraryLine() {
+        var tracks = coverTrackList();
+        var track = tracks[0];
+
+        cover.libraryHasFront = false;
+        cover.libraryLine = '';
+
+        if (!track || typeof track.loadCoverListAsync !== 'function') {
+            if (UI.coverLibrary) UI.coverLibrary.textContent = '';
+            return;
+        }
+
+        window.localPromise(track.loadCoverListAsync()).then(function (list) {
+            if (window._cleanUpCalled) return;
+
+            var covers = Array.isArray(list) ? list : [];
+            var fronts = covers.filter(function (item) {
+                return item && (item.coverType === 0 || item.isFront === true || item.coverType === 'front');
+            });
+            var widest = 0;
+            var tallest = 0;
+            var storage = '';
+
+            fronts.forEach(function (item) {
+                if (item.width > widest) widest = parseInt(item.width, 10) || 0;
+                if (item.height > tallest) tallest = parseInt(item.height, 10) || 0;
+                if (item.coverStorage === 0) storage = _('in the tag');
+                else if (!storage) storage = _('in the album folder');
+            });
+
+            cover.libraryHasFront = fronts.length > 0;
+            cover.libraryLine = fronts.length
+                ? sprintf(_('Library: %s, %s, %s'),
+                    countLabel(fronts.length, _('front cover'), _('front covers')),
+                    (widest && tallest) ? widest + '\u00d7' + tallest : _('size unknown'),
+                    storage || _('location unknown'))
+                : _('Library: no cover art');
+
+            if (UI.coverLibrary) UI.coverLibrary.textContent = cover.libraryLine;
+            show(UI.coverReplaceRow, cover.phase === 'ready' && cover.libraryHasFront);
+        }, function () {
+            cover.libraryLine = _('Library: the cover list could not be read.');
+            if (UI.coverLibrary) UI.coverLibrary.textContent = cover.libraryLine;
+        });
+    }
+
+    /**
+     * Reads the archive for the loaded release and offers what the setting
+     * leaves on. `gateFor` is the release lookup's own answer: no artwork means
+     * no request to the archive at all.
+     */
+    function refreshCoverAsync() {
+        if (!UI.panelCover || !art) return Promise.resolve();
+
+        var release = state.hasRelease ? state.release : null;
+        var releaseId = mbzTagText(release && release.id);
+        var token = ++cover.token;
+
+        cleanupCoverPreview();
+        cover.index = null;
+        cover.choices = [];
+        cover.message = '';
+        cover.retryable = false;
+        cover.phase = 'idle';
+        cover.releaseId = releaseId;
+        cover.result = '';
+        setCoverResult('');
+
+        if (state.readOnly) {
+            cover.phase = 'none';
+            setCoverMessage(_('This window is read-only.'), false);
+            renderCover();
+            return Promise.resolve();
+        }
+
+        if (!releaseId) {
+            cover.phase = 'none';
+            setCoverMessage(_('Load a release to choose its cover art.'), false);
+            renderCover();
+            return Promise.resolve();
+        }
+
+        var gate = art.gateFor(release);
+        cover.gate = gate;
+
+        if (!gate.ask) {
+            cover.phase = 'none';
+            setCoverMessage(_('MusicBrainz reports no cover art for this release.'), false);
+            renderCover();
+            return Promise.resolve();
+        }
+
+        var offered = art.coverSizes().filter(function (size) { return size.where !== 'off'; });
+
+        if (!offered.length) {
+            cover.phase = 'none';
+            setCoverMessage(_('Every cover size is off in the configuration. Turn one on in Tools \u2192 Addons \u2192 Loves MBz \u2192 Configure.'), false);
+            renderCover();
+            return Promise.resolve();
+        }
+
+        cover.phase = 'loading';
+        setCoverMessage(_('Reading the cover art...'), false);
+        cover.choices = offered.map(function (size) {
+            return { size: size.key, where: size.where, name: size.name, ticked: true, url: '' };
+        });
+        renderCover();
+
+        var work = window.localPromise(art.fetchIndexAsync(releaseId)).then(function (index) {
+            if (window._cleanUpCalled || token !== cover.token) return null;
+
+            cover.index = index;
+
+            var described = art.describeIndex(index);
+
+            if (!described.count) {
+                cover.phase = 'none';
+                setCoverMessage(_('The Cover Art Archive has no approved artwork for this release.'), false);
+                renderCover();
+                return null;
+            }
+
+            cover.phase = 'ready';
+            cover.choices = offered.map(function (size) {
+                var chosen = art.chooseImage(index, size.key);
+
+                return {
+                    size: size.key,
+                    where: size.where,
+                    name: size.name,
+                    ticked: !!chosen,
+                    url: chosen ? chosen.url : '',
+                    wroteSize: chosen ? chosen.size : '',
+                    stepped: !!(chosen && chosen.stepped)
+                };
+            });
+
+            var proposal = art.proposeFolder(coverTrackList());
+
+            cover.folder = proposal.folder;
+            cover.folders = proposal.folders;
+            cover.folderTotal = proposal.total;
+            cover.replace = false;
+            if (UI.coverReplaceBox) {
+                if (UI.coverReplaceBox.controlClass) UI.coverReplaceBox.controlClass.checked = false;
+                else {
+                    var input = UI.coverReplaceBox.querySelector && UI.coverReplaceBox.querySelector('input');
+                    if (input) input.checked = false;
+                }
+            }
+
+            setCoverMessage(described.front
+                ? sprintf(_('%s approved images, with a front cover.'), described.count)
+                : sprintf(_('%s approved images, none marked front.'), described.count), false);
+
+            refreshCoverLibraryLine();
+            renderCover();
+
+            return downloadPreviewAsync(token);
+        });
+
+        return trackWork(handledInWindow(work, function (error) {
+            if (window._cleanUpCalled || token !== cover.token) return;
+
+            cover.phase = 'error';
+            setCoverMessage(sprintf(_('Could not read the cover art: %s'), mbzTagErrorText(error)),
+                canRetryRelease(error));
+            renderCover();
+        })).then(function () {});
+    }
+
+    function cleanupCoverPreview() {
+        if (cover.previewFile) deleteTempFile(cover.previewFile);
+
+        cover.previewFile = '';
+        cover.preloaded = {};
+        if (UI.coverPreview) UI.coverPreview.removeAttribute('src');
+    }
+
+    /** The preview's file is the file a write of that size uses. */
+    function downloadPreviewAsync(token) {
+        var choice = cover.choices.filter(function (item) { return item.url; })[0];
+
+        if (!choice) return null;
+
+        var work = window.localPromise(art.downloadAsync(choice.url)).then(function (file) {
+            if (window._cleanUpCalled || token !== cover.token || !file) return null;
+
+            cover.previewFile = file;
+            cover.preloaded[choice.size] = {
+                file: file,
+                url: choice.url,
+                size: choice.wroteSize || choice.size,
+                requested: choice.size,
+                stepped: !!choice.stepped
+            };
+            rememberCoverTemp([file]);
+            renderCover();
+
+            return file;
+        });
+
+        return trackWork(handledInWindow(work, function () {
+            // A preview that cannot be fetched does not stop a write: the tab
+            // keeps its rows and the write downloads its own copy.
+            if (window._cleanUpCalled) return;
+        }));
+    }
+
+    function coverChoiceName(choice) {
+        var node = choice.nameField;
+
+        if (node && node.controlClass) return String(node.controlClass.value || '');
+
+        var input = node && node.querySelector ? node.querySelector('input') : null;
+
+        return input ? String(input.value || '') : choice.name;
+    }
+
+    /** One sentence per destination: what was written, kept, skipped, failed. */
+    function coverReportText(result) {
+        var parts = [];
+
+        ((result && result.choices) || []).forEach(function (choice) {
+            var label = art.labelFor(choice.size);
+            var name = choice.name || '';
+
+            if (choice.refused === 'name-taken') {
+                parts.push(sprintf(_('%s was not written: another size already saved %s.'), label, name));
+                return;
+            }
+
+            if (choice.refused === 'no-folder') {
+                parts.push(sprintf(_('%s was not written: no folder was chosen.'), label));
+                return;
+            }
+
+            if (choice.written) {
+                parts.push(choice.where === 'folder'
+                    ? sprintf(_('Wrote %s into the album folder as %s.'), label, name)
+                    : sprintf(_('Wrote %s into the tag on %s.'), label,
+                        countLabel(choice.written, _('track'), _('tracks'))));
+            }
+
+            if (choice.wroteSize && choice.wroteSize !== choice.size) {
+                parts.push(sprintf(_('%s was not available, so %s was written.'),
+                    choice.size + ' px',
+                    choice.wroteSize === 'original' ? _('the original') : choice.wroteSize + ' px'));
+            }
+
+            if (choice.kept) {
+                parts.push(sprintf(_('Kept the cover already there on %s.'),
+                    countLabel(choice.kept, _('track'), _('tracks'))));
+            }
+
+            if (choice.skippedFormat) {
+                parts.push(sprintf(_('%s skipped: the format cannot hold an image.'),
+                    countLabel(choice.skippedFormat, _('track'), _('tracks'))));
+            }
+
+            if (choice.failed && choice.failed.length) {
+                parts.push(sprintf(_('%s failed.'), countLabel(choice.failed.length, _('track'), _('tracks'))));
+            }
+
+            if (choice.message) parts.push(choice.message);
+        });
+
+        return parts.length ? parts.join(' ') : _('Nothing was written.');
+    }
+
+    /**
+     * Save cover art: the artwork's own button, with its own line. It never
+     * runs Apply's work, and Apply never runs this.
+     */
+    function saveCoverArt() {
+        if (!art || !cover.index || state.readOnly || cover.busy || state.busy) return;
+
+        var rows = (cover.choices || []).filter(function (choice) {
+            return choice.box ? coverChecked(choice.box) : choice.ticked;
+        });
+
+        if (!rows.length) {
+            setCoverResult(_('Tick a size to save.'));
+            return;
+        }
+
+        var tracks = coverTrackList().filter(function (track) { return track && track.path; });
+
+        if (!tracks.length) {
+            setCoverResult(_('These tracks have no file that can hold artwork.'));
+            return;
+        }
+
+        cover.busy = true;
+        setBusy(true);
+        setCoverResult(_('Writing the cover art...'));
+
+        var plan = {
+            index: cover.index,
+            tracks: tracks,
+            folder: coverFolderValue(),
+            replace: cover.replace,
+            preloaded: cover.preloaded
+        };
+        var choices = rows.map(function (choice) {
+            return {
+                size: choice.size,
+                where: choice.where,
+                name: coverChoiceName(choice),
+                url: choice.url
+            };
+        });
+
+        var work = window.localPromise(art.applyCoverAsync(plan, choices)).then(function (result) {
+            if (window._cleanUpCalled) return;
+
+            rememberCoverTemp(result.tempFiles);
+            setCoverResult(coverReportText(result));
+            refreshCoverLibraryLine();
+        });
+
+        trackWork(handledInWindow(work, function (error) {
+            setCoverResult(sprintf(_('Could not save the cover art: %s'), mbzTagErrorText(error)));
+        })).then(function () {
+            if (window._cleanUpCalled) return;
+
+            cover.busy = false;
+            setBusy(false);
+            renderCover();
+        });
+    }
+
     function ensureStepButtons() {
         if (typeof document === 'undefined') return;
 
@@ -2265,8 +3034,12 @@ function init(params) {
             if (!host) UI.scrollColumn.appendChild(panel);
         }
 
+        // The cover tab is a mount point in the page, so it exists before the
+        // strip does; a page older than the tab gets one built here.
+        ensureCoverPanel();
+
         // The host's strip first, the window's own bar only when there is none:
-        // either way both panels are reachable.
+        // either way every panel is reachable.
         if (!UI.tabs && !UI.tabBar && !buildHostTabs()) buildTabBar();
 
         if (UI.tabBar) window.localListen(UI.tabBar, 'click', onTabClick);
@@ -3451,6 +4224,10 @@ function init(params) {
             renderFields(plan);
             renderTracks(plan);
             renderWarnings(plan);
+
+            // The cover tab reads the archive for this release, behind the
+            // release's own gate: the tags never wait for it.
+            refreshCoverAsync();
         }, function (error) {
             if (window._cleanUpCalled) return;
             setNote(sprintf(_('Could not compare the release with the library: %s'),
@@ -4047,6 +4824,12 @@ function init(params) {
     if (UI.btnApplyClose) window.localListen(UI.btnApplyClose, 'click', applyAndClose);
     if (UI.btnPrevTrack) window.localListen(UI.btnPrevTrack, 'click', previousTrack);
     if (UI.btnNextTrack) window.localListen(UI.btnNextTrack, 'click', nextTrack);
+
+    // Everything the tab downloaded is deleted with the window: the bytes are
+    // never kept, only the file the preview and the write shared.
+    if (typeof window.addEventListener === 'function') {
+        window.addEventListener('unload', cleanupCoverTemps);
+    }
 
     start();
 }

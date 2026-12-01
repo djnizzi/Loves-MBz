@@ -30,7 +30,10 @@ var vm = require('vm');
 var execFileSync = require('child_process').execFileSync;
 
 var ROOT = path.resolve(__dirname, '..');
-var GUARD = path.join(ROOT, 'tests', 'tag-path.test.js');
+var GUARDS = [
+    path.join(ROOT, 'tests', 'tag-path.test.js'),
+    path.join(ROOT, 'tests', 'cover-path.test.js')
+];
 var DIALOG = path.join('dialogs', 'dlgMBzTag.js');
 
 /* Everything the add-on needs; the archive holds these at its root. */
@@ -42,6 +45,7 @@ var ENTRIES = [
     'mbzMbgid.js',
     'mbzFetch.js',
     'mbzApply.js',
+    'mbzArt.js',
     'actions_add.js',
     'controls',
     'dialogs',
@@ -102,16 +106,19 @@ function stampDialog(dialogPath, stamp) {
 }
 
 /**
- * The guard runs first: a package is only worth building from sources that pass
- * it. The test's own output is the user's, so it goes straight to the console.
+ * The guards run first: a package is only worth building from sources that pass
+ * them, on both write paths. Their own output is the user's, so it goes straight
+ * to the console.
  */
 function runGuard() {
-    try {
-        execFileSync(process.execPath, [GUARD], { cwd: ROOT, stdio: 'inherit' });
-    } catch (failed) {
-        console.error('The regression test failed; nothing was packaged.');
-        process.exit(1);
-    }
+    GUARDS.forEach(function (guard) {
+        try {
+            execFileSync(process.execPath, [guard], { cwd: ROOT, stdio: 'inherit' });
+        } catch (failed) {
+            console.error('The regression test failed; nothing was packaged.');
+            process.exit(1);
+        }
+    });
 }
 
 /**
@@ -192,6 +199,15 @@ function verifyArchive(file, staging) {
     return { files: files.length, page: page };
 }
 
+/** JSON for an attribute: quotes and angle brackets escaped, as HTML needs. */
+function attributeJson(value) {
+    return JSON.stringify(value)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+}
+
 /**
  * The configuration page's field list, generated from the engine's tables.
  *
@@ -221,17 +237,43 @@ function writeFieldTable() {
         };
     });
 
-    var attribute = JSON.stringify(table)
-        .replace(/&/g, '&amp;')
-        .replace(/</g, '&lt;')
-        .replace(/>/g, '&gt;')
-        .replace(/"/g, '&quot;');
+    fs.writeFileSync(page, source.replace(slot, 'data-fields="' + attributeJson(table) + '"'));
+}
 
-    fs.writeFileSync(page, source.replace(slot, 'data-fields="' + attribute + '"'));
+/**
+ * The configuration page's cover-art list, generated from `mbzArt` the same
+ * way: four sizes, each with the destination and name the setting holds, and
+ * the default it falls back to. The page keeps only the rule, which the
+ * cover-path guard holds to the engine fixture for fixture.
+ */
+function writeCoverTable() {
+    var page = path.join(ROOT, 'config.html');
+    var source = fs.readFileSync(page, 'utf8');
+    var slot = /data-covers="[^"]*"/;
+    var sandbox = { window: {}, _: function (text) { return text; } };
+
+    if (!slot.test(source)) throw new Error('No data-covers slot in config.html');
+
+    vm.runInNewContext(fs.readFileSync(path.join(ROOT, 'mbzArt.js'), 'utf8'), sandbox,
+        { filename: 'mbzArt.js' });
+
+    var table = sandbox.window.mbzArt.coverSizes().map(function (size) {
+        return {
+            key: size.key,
+            label: size.label,
+            name: size.name,
+            where: size.where,
+            defaultName: size.defaultName,
+            defaultWhere: size.defaultWhere
+        };
+    });
+
+    fs.writeFileSync(page, source.replace(slot, 'data-covers="' + attributeJson(table) + '"'));
 }
 
 function main() {
     writeFieldTable();
+    writeCoverTable();
     runGuard();
 
     var staging = fs.mkdtempSync(path.join(os.tmpdir(), 'lovesmbz-'));

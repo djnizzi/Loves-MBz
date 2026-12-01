@@ -23,10 +23,11 @@
  * `mbzApply.readFieldSet()` fixture for fixture. Where the engine happens to be
  * on this window, the page uses it instead.
  *
- * The page edits three settings: which fields the Tag from MusicBrainz window
- * offers, whether its toolbar button is drawn, and whether the second icon —
- * the release page of the first selected track — is drawn beside it. No track,
- * no tag and no native field is read or written here.
+ * The page edits four settings: which fields the Tag from MusicBrainz window
+ * offers, whether its toolbar button is drawn, whether the second icon — the
+ * release page of the first selected track — is drawn beside it, and where each
+ * size of the Cover Art Archive's front image goes. No track, no tag, no cover
+ * and no native field is read or written here.
  */
 
 (function () {
@@ -34,6 +35,12 @@
     var SETTINGS_VERSION = 1;
     var TOOLBAR_SETTING_KEY = 'lovesMBzToolbarButton';
     var RELEASE_LINK_SETTING_KEY = 'lovesMBzReleaseLinkButton';
+    var COVER_SETTING_KEY = 'lovesMBzCoverArt';
+    var COVER_SETTING_VERSION = 1;
+    var COVER_WHERE = ['off', 'tag', 'folder'];
+
+    /* A file name, not a path: no separator, no drive letter, no `..`. */
+    var COVER_NAME_PROBLEM = /[\\/:*?"<>|]|\.\./;
 
     /** The host's localiser, or the plain sentence on a host that has none. */
     function phrase(text) {
@@ -186,6 +193,205 @@
         return true;
     }
 
+    /**
+     * The cover list the package wrote into the page: four sizes, each with the
+     * destination and name the setting holds and the default it falls back to.
+     * No list, no rows: the page says so rather than offering nothing.
+     */
+    function coverTable(host) {
+        var raw = host && host.getAttribute ? host.getAttribute('data-covers') : '';
+
+        if (!raw) return [];
+
+        try {
+            var parsed = JSON.parse(raw);
+            return Array.isArray(parsed) ? parsed : [];
+        } catch (e) {
+            return [];
+        }
+    }
+
+    function cleanCoverName(value) {
+        var name = String(value === undefined || value === null ? '' : value).trim();
+
+        if (!name || name.length > 120) return '';
+        if (COVER_NAME_PROBLEM.test(name)) return '';
+        if (name === '.' || name === '..') return '';
+
+        return name;
+    }
+
+    /** The setting as the host hands it back: JSON text, or an object. */
+    function storedCoverSetting() {
+        var stored = null;
+
+        try {
+            if (typeof app !== 'undefined' && app.getValue) {
+                stored = app.getValue(COVER_SETTING_KEY, null);
+            }
+        } catch (e) {
+            stored = null;
+        }
+
+        if (typeof stored === 'string') {
+            try {
+                stored = JSON.parse(stored);
+            } catch (e) {
+                stored = null;
+            }
+        }
+
+        return stored;
+    }
+
+    /**
+     * The same rule as `mbzArt.normalizeSetting`, with the defaults taken from
+     * the generated table instead of the engine's tables: a missing setting, a
+     * setting from another version, an unknown destination and a name that is
+     * not a file name each fall back one value at a time. A stored map is the
+     * user's answer, so a size it leaves out is off.
+     */
+    function normalizeCovers(stored, table) {
+        var value = stored;
+        var map = (value && typeof value === 'object' && value.version === COVER_SETTING_VERSION
+            && value.sizes && typeof value.sizes === 'object') ? value.sizes : null;
+        var sizes = {};
+
+        table.forEach(function (size) {
+            if (!map) {
+                sizes[size.key] = { where: size.defaultWhere, name: size.defaultName };
+                return;
+            }
+
+            var entry = map[size.key];
+
+            if (!entry || typeof entry !== 'object') {
+                sizes[size.key] = { where: 'off', name: size.defaultName };
+                return;
+            }
+
+            sizes[size.key] = {
+                where: COVER_WHERE.indexOf(entry.where) === -1 ? size.defaultWhere : entry.where,
+                name: cleanCoverName(entry.name) || size.defaultName
+            };
+        });
+
+        return { version: COVER_SETTING_VERSION, sizes: sizes };
+    }
+
+    function readCovers(table) {
+        var art = (typeof window !== 'undefined' && window.mbzArt) || null;
+
+        if (art && typeof art.readCoverSetting === 'function') return art.readCoverSetting();
+
+        return normalizeCovers(storedCoverSetting(), table);
+    }
+
+    function writeCovers(setting) {
+        var art = (typeof window !== 'undefined' && window.mbzArt) || null;
+
+        if (art && typeof art.writeCoverSetting === 'function') return art.writeCoverSetting(setting);
+
+        try {
+            if (typeof app === 'undefined' || !app.setValue) return false;
+            app.setValue(COVER_SETTING_KEY, JSON.stringify(setting));
+        } catch (e) {
+            return false;
+        }
+
+        return true;
+    }
+
+    /** Off / into the tag / into the folder, as the engine words them. */
+    function coverOptions() {
+        return [
+            { value: 'off', text: phrase('Off') },
+            { value: 'tag', text: phrase('Into the tag') },
+            { value: 'folder', text: phrase('Into the album folder') }
+        ];
+    }
+
+    /** The host's Dropdown, or a plain select when the host will not make one. */
+    function dropdown(doc, options, value) {
+        var node = doc.createElement('div');
+        var at = 0;
+
+        options.forEach(function (option, index) {
+            if (option.value === value) at = index;
+        });
+
+        node.setAttribute('data-control-class', 'Dropdown');
+
+        if (typeof initializeControl === 'function') initializeControl(node);
+
+        if (node.controlClass) {
+            node.controlClass.items = options.map(function (option) { return option.text; });
+            node.controlClass.selectedIndex = at;
+            return node;
+        }
+
+        var select = doc.createElement('select');
+
+        options.forEach(function (option) {
+            var item = doc.createElement('option');
+            item.value = option.value;
+            item.textContent = option.text;
+            item.selected = option.value === value;
+            select.appendChild(item);
+        });
+
+        node.appendChild(select);
+        return node;
+    }
+
+    function dropdownValue(node) {
+        var options = coverOptions();
+        var at = -1;
+
+        if (!node) return options[0].value;
+
+        if (node.controlClass) {
+            at = parseInt(node.controlClass.selectedIndex, 10);
+        } else {
+            var select = node.querySelector ? node.querySelector('select') : null;
+            if (select) return select.value || options[0].value;
+        }
+
+        if (!(at >= 0) || at >= options.length) return options[0].value;
+
+        return options[at].value;
+    }
+
+    /** The host's Edit, or a plain text input when the host will not make one. */
+    function editField(doc, value) {
+        var node = doc.createElement('div');
+
+        node.setAttribute('data-control-class', 'Edit');
+
+        if (typeof initializeControl === 'function') initializeControl(node);
+
+        if (node.controlClass) {
+            node.controlClass.value = value;
+            return node;
+        }
+
+        var input = doc.createElement('input');
+        input.type = 'text';
+        input.value = value;
+        node.appendChild(input);
+
+        return node;
+    }
+
+    function editValue(node) {
+        if (!node) return '';
+        if (node.controlClass) return String(node.controlClass.value || '');
+
+        var input = node.querySelector ? node.querySelector('input') : null;
+
+        return input ? String(input.value || '') : '';
+    }
+
     function group(doc, title) {
         var box = doc.createElement('fieldset');
         var legend = doc.createElement('legend');
@@ -274,6 +480,12 @@
         /* The release-link switch: { box, label, text, row }, or null. */
         releaseLink: null,
 
+        /* The cover rows: { key, label, where, name, defaultName }, or []. */
+        covers: [],
+
+        /* The line that names two folder sizes sharing a file name. */
+        coverStatus: null,
+
         load: function (pnlDiv) {
             var doc = pnlDiv && (pnlDiv.ownerDocument
                 || (typeof document === 'undefined' ? null : document));
@@ -286,6 +498,8 @@
             this.fields = [];
             this.toolbar = null;
             this.releaseLink = null;
+            this.covers = [];
+            this.coverStatus = null;
 
             if (!doc || !host) return;
 
@@ -297,6 +511,8 @@
                 this.rows = [];
                 this.toolbar = null;
                 this.releaseLink = null;
+                this.covers = [];
+                this.coverStatus = null;
                 drawMessage(host, phrase('The field list could not be drawn. Nothing was changed.'));
             }
         },
@@ -315,6 +531,8 @@
             this.fields = [];
             this.toolbar = null;
             this.releaseLink = null;
+            this.covers = [];
+            this.coverStatus = null;
 
             host.textContent = '';
 
@@ -330,6 +548,11 @@
             options.appendChild(this.releaseLink.row);
             host.appendChild(options);
             host.appendChild(list);
+
+            // Cover art is its own group, after the fields, and it needs
+            // nothing from the generated field list: one group per setting, so
+            // a page that lost one still draws the other.
+            this.drawCovers(doc, host);
 
             if (!fields.length) {
                 drawMessage(list, phrase('This build carries no field list, so there is nothing to configure here. Nothing was changed.'));
@@ -355,6 +578,106 @@
             list.appendChild(track);
         },
 
+        /**
+         * The Cover art group: one row per size, with its destination and the
+         * file name it is saved under. The name field is inert for a size that
+         * does not go to the folder, but keeps its value for when it does.
+         */
+        drawCovers: function (doc, host) {
+            var table = coverTable(host);
+            var self = this;
+
+            this.covers = [];
+            this.coverStatus = null;
+
+            if (!table.length) return;
+
+            var setting = readCovers(table);
+            var box = group(doc, phrase('Cover art'));
+            var thead = doc.createElement('thead');
+            var head = doc.createElement('tr');
+            var body = doc.createElement('tbody');
+            var tableNode = doc.createElement('table');
+            var note = doc.createElement('div');
+            var status = doc.createElement('div');
+
+            ['Size', 'Where it goes', 'File name'].forEach(function (title) {
+                var cell = doc.createElement('th');
+                cell.textContent = phrase(title);
+                head.appendChild(cell);
+            });
+
+            thead.appendChild(head);
+            tableNode.appendChild(thead);
+
+            table.forEach(function (size) {
+                var entry = setting.sizes[size.key] || { where: 'off', name: size.defaultName };
+                var row = doc.createElement('tr');
+                var label = doc.createElement('td');
+                var whereCell = doc.createElement('td');
+                var nameCell = doc.createElement('td');
+                var where = dropdown(doc, coverOptions(), entry.where);
+                var name = editField(doc, entry.name);
+
+                label.textContent = phrase(size.label);
+                whereCell.appendChild(where);
+                nameCell.appendChild(name);
+
+                row.appendChild(label);
+                row.appendChild(whereCell);
+                row.appendChild(nameCell);
+                body.appendChild(row);
+
+                self.covers.push({
+                    key: size.key,
+                    label: size.label,
+                    where: where,
+                    name: name,
+                    defaultName: size.defaultName
+                });
+            });
+
+            tableNode.appendChild(body);
+
+            note.className = 'mbzConfigNote';
+            note.style.opacity = '0.75';
+            note.style.fontStyle = 'italic';
+            note.textContent = phrase('Each size is written once per album. Two sizes into the tag means two front images in every file; two folder sizes with the same name share one file, and the window then writes only the first. Replacing a cover the files already have is a tick in the window, never a setting.');
+
+            status.className = 'mbzConfigError';
+            status.style.color = '#d9534f';
+
+            box.appendChild(note);
+            box.appendChild(tableNode);
+            box.appendChild(status);
+            host.appendChild(box);
+
+            this.coverStatus = status;
+            this.updateCoverStatus();
+        },
+
+        /** Names two folder sizes that resolve to one file, before OK is pressed. */
+        updateCoverStatus: function () {
+            if (!this.coverStatus) return;
+
+            var seen = {};
+            var clashes = [];
+
+            (this.covers || []).forEach(function (row) {
+                if (dropdownValue(row.where) !== 'folder') return;
+
+                var name = cleanCoverName(editValue(row.name)) || row.defaultName;
+                var key = name.toLowerCase();
+
+                if (seen[key]) clashes.push([seen[key], row, name]);
+                else seen[key] = row;
+            });
+
+            this.coverStatus.textContent = clashes.length
+                ? phrase(clashes[0][0].key + ' and ' + clashes[0][1].key + ' both write ' + clashes[0][2] + '.')
+                : '';
+        },
+
         save: function () {
             var keys = [];
             var rows = this.rows || [];
@@ -365,6 +688,22 @@
             // be produced by a failure.
             if (this.toolbar) writeToolbarButton(isChecked(this.toolbar.box));
             if (this.releaseLink) writeReleaseLinkButton(isChecked(this.releaseLink.box));
+
+            // The covers this page drew, exactly as they are on screen: a size
+            // the setting does not offer is not in the table, and one the reader
+            // turned off is written as off rather than dropped.
+            if ((this.covers || []).length) {
+                var sizes = {};
+
+                this.covers.forEach(function (row) {
+                    sizes[row.key] = {
+                        where: dropdownValue(row.where),
+                        name: cleanCoverName(editValue(row.name)) || row.defaultName
+                    };
+                });
+
+                writeCovers({ version: COVER_SETTING_VERSION, sizes: sizes });
+            }
 
             if (!rows.length) return;
 

@@ -676,6 +676,62 @@ still reports the disagreement but shows no buttons.
   `trackWork` adopts the promise through the native `Promise` one microtask
   after the rejection.
 
+### Cover art
+
+`mbzArt.js` owns the Cover Art Archive side: the setting, the archive index, the
+size fallback, the folder proposal, the file names and the only cover write
+path. `mbzFetch.js` supplies the queue (`enqueueAsync`), the spacing
+(`awaitSlotAsync`), the `User-Agent` and the shared cache bags.
+
+- **The gate is the release lookup's own answer.** `gateFor(release)` reads
+  `cover-art-archive` from the release MusicBrainz already returned, so asking
+  costs nothing. `artwork: false` means no request to the archive at all;
+  `front: false` does not, because that flag is a community choice that can lag
+  the archive, and an unreported release is asked about.
+- **The index.** `fetchIndexAsync(releaseId)` asks
+  `https://coverartarchive.org/release/{mbid}/` inside `enqueueAsync`, after
+  `awaitSlotAsync`, so the archive takes the same one-request-at-a-time slot as
+  MusicBrainz and no call site can bypass it. `parseIndex` keeps **approved**
+  images only (a pending image is not the cover the community accepted), folds
+  the deprecated `small`/`large` aliases into 250/500, and records the original
+  URL. `chooseImage` and `downloadSizeAsync` step 250 → 500 → 1200 → original
+  when a size is absent, or when its thumbnail 404s — MusicBrainz documents a
+  backlog in thumbnail derivation, so a missing file is a step, not an error.
+  The parsed index joins `window.lovesMBzFetchCache` under `covers`
+  (`CACHE_VERSION` 2, 8 entries, 30 minutes); image bytes never do.
+- **The setting.** `lovesMBzCoverArt` is JSON text, because MediaMonkey's
+  `getValue` hands back only scalars: `{ version: 1, sizes: { '500': { where,
+  name }, … } }`, with `where` one of `off`, `tag`, `folder`. Defaults are 500
+  into the tag and the rest off, named `cover-250`, `cover-500`, `cover-1200` and
+  `cover-original`. A missing or other-versioned setting falls back to those
+  defaults; a stored map is the user's answer, so a size it leaves out is off. A
+  name that is not a file name (a separator, a drive letter, `..`) falls back to
+  the default. The configuration page keeps the same rule in full — it cannot
+  load the add-on's modules — and the cover guard holds the two to the same
+  fixtures; the package writes `coverSizes()` into `config.html` as
+  `data-covers`, so the page carries no list of its own.
+- **The write.** `applyCoverAsync(plan, choices)` downloads each size once per
+  call (`utils.web.getURLContentAsync` into `getTempFilePathAsync()`, with our
+  `User-Agent`), so no image bytes pass through the dialog's JavaScript. Into
+  the tag: `track.addCoverAsync(file)`, then `move2TagAsync()` when the host's
+  global image location put it in the folder, then `commitAsync()`. Into the
+  folder: `saveToFileFolder(folder, name, true)`, with the other selected tracks
+  pointing at that one file. `canFileStoreImages` false (WAV, some APE) is
+  reported as skipped and never written somewhere else. A track with a front
+  cover is kept unless `plan.replace`. Two folder sizes that resolve to one file
+  name write the first and refuse the second, by name. Failures are collected
+  per track and per size, and the window reports them in one line per
+  destination. Temp files are deleted when the window closes; the file fetched
+  for the preview is passed back as `plan.preloaded`, so it is the file the
+  write uses.
+- **The tab.** `buildCoverPanel` draws the panel in the window from the page's
+  mount point, like the field table, so an installed page that predates the tab
+  gets the same one. It shows the library's own cover line from the first
+  selected track's `loadCoverListAsync()`, the size rows the setting leaves on,
+  the folder proposal (`proposeFolder`: most frequent directory, ties in
+  selection order, tracks with no path ignored) and the replace tick. Nothing
+  in the tab writes the setting.
+
 ### The release response, field by field
 
 `fetchReleaseAsync` makes one `release/{mbid}` lookup. This table is the audit
@@ -935,7 +991,8 @@ info.json                          addon manifest (id, version, icon)
 init.js                            startup: cache, change events, toolbar button
 mbzMbgid.js                        database access, ID lookup tables, writes
 mbzFetch.js                        throttled MusicBrainz release lookup
-mbzApply.js                        scope, plan and the only write path
+mbzApply.js                        scope, plan and the only tag write path
+mbzArt.js                          cover art: setting, archive, the only cover write
 actions_add.js                     Edit > Tag Tools and track-list menu actions
 controls/trackListView_add.js      the three track-list columns
 dialogs/dlgLovesMBz.html           IDs dialog markup

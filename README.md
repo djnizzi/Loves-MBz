@@ -31,7 +31,7 @@ button in MediaMonkey's toolbar. It works on one album at a time.
   the skin's own highlight, at the size of any other button. **Apply and close**
   does the same write and then closes the window, unless a track failed — a
   failure is a report to read, so the window stays open.
-- **Three tabs, and one table of fields.** **ID and changes** holds the release
+- **Four tabs, and one table of fields.** **ID and changes** holds the release
   group with its release ID, the release, and the selected tracks. **Fields to
   write** is the one field table: the fields you left on in the add-on's
   configuration, each with the column or Picard tag name it is written as,
@@ -42,8 +42,19 @@ button in MediaMonkey's toolbar. It works on one album at a time.
   window. **Tags vs. Library** is the strip that compares the album's own IDs
   with the files' tags. There is no tag editor: every MusicBrainz
   tag the window offers comes from the release it read, so Apply is the only
-  thing that writes a tag. Each tab is one box with a title, not a card inside
-  a card.
+  thing that writes a tag. **Cover art**, the fourth, draws the cover, says
+  what the library already has and offers each size your configuration leaves
+  on, with its own **Save cover art** button. Each tab is one box with a title,
+  not a card inside a card.
+- **Cover art goes where you say.** The configuration page decides, per size —
+  250, 500, 1200 px or the original — whether it is off, written into every
+  file's tag, or saved beside the files under a name of its own. The tab reads
+  the Cover Art Archive for the loaded release, proposes the folder most of the
+  selection sits in (and offers the others), and writes nothing until **Save
+  cover art**: already-present covers are kept unless you tick **Replace**, and
+  tick that is never remembered. A format that cannot hold an image is reported
+  as skipped, never quietly written elsewhere. Tags and artwork stay two
+  buttons with two reports, so a failed cover cannot undo an Apply.
 - **The same set from the add-on's own settings.** **Tools → Addons → Loves
   MBz → Configure** opens the field list on a page of its own, saved with OK.
   It is the only place the field set is saved: the window's **Fields to

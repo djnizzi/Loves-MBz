@@ -1074,30 +1074,33 @@ selected files are two entries with their counts, exactly as for an album.
 
 ### Checklist
 
-- [ ] `mbzArt.js`: index, image choice, size fallback, the setting, the download
+Built as `0.9.0-rc1` on 2026-12-01; the MediaMonkey checks at the end of this
+list are still open.
+
+- [x] `mbzArt.js`: index, image choice, size fallback, the setting, the download
       and the write, with the archive's errors as its own.
-- [ ] `mbzFetch.js`: the shared queue, spacing and `User-Agent` exported; the
+- [x] `mbzFetch.js`: the shared queue, spacing and `User-Agent` exported; the
       `covers` cache bag; `CACHE_VERSION` 2.
-- [ ] The fourth tab: preview, rows, replace tick, **Save cover art**, status
+- [x] The fourth tab: preview, rows, replace tick, **Save cover art**, status
       line, and the drawn fallback panel for an installed page that has none.
-- [ ] The folder line: proposed from the selection with its count, the other
+- [x] The folder line: proposed from the selection with its count, the other
       folders offered beside it, and a single-folder album naming its folder
       without a control.
-- [ ] The per-size name fields in the tab and on the configuration page, the
+- [x] The per-size name fields in the tab and on the configuration page, the
       validation where the name is typed, the collision sentence in both
       places, and the note that a name typed in the tab is not remembered.
-- [ ] Files outside the library: cover art lands in the file's tag or beside it,
+- [x] Files outside the library: cover art lands in the file's tag or beside it,
       the folder is proposed from their own paths, and the album and artist rows
       are untouched.
-- [ ] The preview file is reused by the write, and temp files are deleted when
+- [x] The preview file is reused by the write, and temp files are deleted when
       the window closes and when another release is loaded.
-- [ ] The configuration page's Cover art group: four sizes, a destination and a
+- [x] The configuration page's Cover art group: four sizes, a destination and a
       name each, `data-covers`, and nothing saved when the list fails to draw.
-- [ ] `tests/cover-path.test.js` written, `tests/tag-path.test.js` updated to
+- [x] `tests/cover-path.test.js` written, `tests/tag-path.test.js` updated to
       four tabs, and the packager runs both.
-- [ ] `AGENTS.md`, `TECHNICAL.md` and `README.md` describe the second write path
-      and the setting; `info.json` and the changelog at release, test builds on
-      rc channels because the cover API cannot be unit-tested.
+- [x] `AGENTS.md`, `TECHNICAL.md` and `README.md` describe the second write path
+      and the setting; `info.json` at 0.9.0, test builds on rc channels because
+      the cover API cannot be unit-tested.
 - [ ] Open the window on a release with front art: the preview draws, one size
       lands with `coverStorage === 0`, another lands in the folder as
       `cover.jpg`, and the library's cover is kept until replace is ticked.

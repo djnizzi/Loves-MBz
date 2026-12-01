@@ -4,6 +4,59 @@ All notable changes to Loves MBz, newest first. Version numbers match
 `info.json` and the git tags. A test build names its channel in the window
 footer and in the package, because `info.json` must stay three numbers.
 
+## 0.9.0 (unreleased)
+
+Cover art, from the Cover Art Archive. The release lookup already says whether a
+release has artwork; the images themselves come from a second host, with its own
+URLs, its own failures and its own storage model in MediaMonkey — and where each
+size goes is yours to decide.
+
+- **A fourth tab: Cover art.** It draws the cover, names what the library
+  already has (*Library: 1 front cover, 600×600, in the tag*), and offers a row
+  per size the configuration leaves on: where it goes, the file name it will be
+  saved under, and a tick for this press. Its own button, **Save cover art**,
+  writes it, with its own line saying what was written, kept, skipped or
+  failed. Tags and artwork are different records with different failure modes,
+  so Apply still writes only tags and this button writes only artwork.
+- **A destination and a name per size.** **Tools → Addons → Loves MBz →
+  Configure** gains a **Cover art** group: small (250 px), medium (500 px),
+  large (1200 px) and the original, each off, into the tag, or into the album
+  folder, with a file name of its own. The defaults are one image in the tag —
+  500 px, named `cover-500` — and everything else off, so installing this build
+  changes nothing until the button is pressed.
+- **Nothing is replaced by itself.** A track whose cover list already holds a
+  front cover is kept and counted unless **Replace the front cover the library
+  already has** is ticked in the tab, and that tick is never remembered: turning
+  a size on must not mean "overwrite my covers from now on".
+- **The folder is chosen, never typed.** When a size goes to the folder, the tab
+  proposes the folder most of the selection's files sit in, naming it with its
+  count (*C:\Music\Abbey Road — 12 of 15 tracks*), and offers the others beside
+  it. A single-folder selection has nothing to choose. A name that is a path, a
+  drive letter or `..` is refused and the size keeps its default, and two folder
+  sizes resolving to one file name write the first and refuse the second, by
+  name, rather than overwriting it.
+- **The archive's failures are its own.** `artwork: false` in the release
+  lookup means no request to the archive at all; `front: false` does not, because
+  that flag can lag the archive. A 404 means no art, a 503 means the archive is
+  busy, and neither is reported as a MusicBrainz failure. The archive is asked
+  through the release lookup's own queue and spacing, the parsed index joins the
+  shared cache, and a thumbnail that is not there steps up to the next larger
+  size and then to the original, saying which size it wrote.
+- **Files outside the library get their art in their own file.** The fourth tab
+  needs no special case for a selection with no album row: the release it loaded
+  is the source, and the destinations are the file's own tag or folder. Nothing
+  in the artwork path writes `Albums` or `Artists`, and it never puts one
+  track's cover list over a whole album.
+- **Artwork is the add-on's second write path.** `mbzArt.applyCoverAsync` is the
+  only writer of cover lists, through MediaMonkey's own cover API, and it writes
+  no native field and no extended tag; `mbzApply.applySelectionAsync` remains the
+  only writer of tags. Each is checked by its own guard, and the packager runs
+  both.
+- **The bytes are never kept.** A size is downloaded into a temp file, used for
+  the preview and for the write, and deleted when the window closes.
+
+The cover API cannot be unit-tested, so this line ships on `rc` builds first.
+
 ## 0.8.0 "Lovely Icons" (2026-12-01)
 
 The window stops sharing one glyph: each job draws its own, and the add-on can
