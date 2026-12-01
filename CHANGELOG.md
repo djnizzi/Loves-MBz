@@ -4,11 +4,12 @@ All notable changes to Loves MBz, newest first. Version numbers match
 `info.json` and the git tags. A test build names its channel in the window
 footer and in the package, because `info.json` must stay three numbers.
 
-## 0.8.0 "Icon pass" (unreleased)
+## 0.8.0 "Lovely Icons" (2026-12-01)
 
-The icon set is being redrawn, so the toolbar work that depends on it lands
-first: the add-on can offer a second icon beside the first, and the
-configuration page decides whether it is drawn.
+The window stops sharing one glyph: each job draws its own, and the add-on can
+offer a second toolbar icon beside the first. The artwork itself is the owner's
+to redraw afterwards — this release puts the set in place and pins which file
+each entry draws.
 
 - **A second, optional toolbar icon: the release page.** Ticked on the
   configuration page, **Open release in MusicBrainz** sits beside **Tag from

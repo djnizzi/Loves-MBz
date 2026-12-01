@@ -713,7 +713,10 @@ the failure.
 - [x] Drop the channel for release: `BUILD_CHANNEL = ''`, `LovesMBz.mmip`,
       tag `v0.7.3`, package on the GitHub release.
 
-## 0.8.0 — icons and a general UI revision (TBD)
+## 0.8.0 "Lovely Icons" (2026-12-01)
+
+The icon pass ships on its own here; the general UI revision below is still to
+be scoped and numbered.
 
 ### Icon pass
 
@@ -743,6 +746,8 @@ add-on as a whole, plus one per job. All four draw with the skin's colour.
 - [ ] Check the two toolbar icons and the three menu glyphs at 16, 24 and 32 px,
       light and dark, and settle whether the release icon stays a link arrow or
       becomes the MusicBrainz mark.
+- [x] Drop the channel for release: `BUILD_CHANNEL = ''`, `LovesMBz.mmip`,
+      tag `v0.8.0`, package on the GitHub release.
 
 ### General UI revision
 

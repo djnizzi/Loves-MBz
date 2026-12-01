@@ -131,8 +131,8 @@ album or artist behind the selected track. Right-click a track — or use
 **Edit → Tag Tools** — and pick **MusicBrainz links** to open its release,
 release group or artist page on musicbrainz.org.
 
-Current version: **0.7.3**. A test build names its channel (for
-example `0.7.3-rc1`) in the window footer and in the package, so two builds of
+Current version: **0.8.0**. A test build names its channel (for
+example `0.8.0-rc1`) in the window footer and in the package, so two builds of
 the same number can be told apart.
 
 ---
