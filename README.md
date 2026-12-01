@@ -49,8 +49,10 @@ button in MediaMonkey's toolbar. It works on one album at a time.
 - **Cover art goes where you say.** The configuration page decides, per size —
   250, 500, 1200 px or the original — whether it is off, written into every
   file's tag, or saved beside the files under a name of its own. The tab reads
-  the Cover Art Archive for the loaded release, proposes the folder most of the
-  selection sits in (and offers the others), and writes nothing until **Save
+  the Cover Art Archive for the loaded release — and, when that release has no
+  cover of its own, for its release group, naming the release the image came
+  from — proposes the folder most of the selection sits in (and offers the
+  others), and writes nothing until **Save
   cover art**: already-present covers are kept unless you tick **Replace**, and
   tick that is never remembered. A format that cannot hold an image is reported
   as skipped, never quietly written elsewhere. Tags and artwork stay two

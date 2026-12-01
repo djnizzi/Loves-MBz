@@ -786,11 +786,13 @@ window proposes one — the most frequent path — and offers the others.
   arrives in every release lookup with `artwork`, `front`, `back`, `count` and
   `darkened`; the add-on currently reads none of it (see the field table in
   [TECHNICAL.md](TECHNICAL.md#the-release-response-field-by-field)).
-  `artwork: false` is the gate: no request to the archive at all, and the tab
-  says MusicBrainz reports no cover art for this release. `front: false` is
-  **not** a gate — it is a community choice that can lag the archive — so a
-  release with `artwork: true` is still asked, and the tab answers "3 images,
-  none marked front" when that is what came back.
+  `artwork: false` keeps the release's own archive out of the request: the
+  release group's is asked instead (`/release-group/{id}/`), because a group
+  often carries the front a pressing never got; with no group ID the tab says
+  MusicBrainz reports no cover art for this release. `front: false` is **not** a
+  gate — it is a community choice that can lag the archive — so a release with
+  `artwork: true` is still asked, and the tab answers "3 images, none marked
+  front" when that is what came back.
 - **The archive holds the images.** `GET https://coverartarchive.org/release/{mbid}/`
   answers with a 307 to an `index.json`, then
   `{"images": [...], "release": "..."}`. Each image carries `types`,
@@ -1085,6 +1087,11 @@ list are still open.
       `covers` cache bag; `CACHE_VERSION` 2.
 - [x] The fourth tab: preview, rows, replace tick, **Save cover art**, status
       line, and the drawn fallback panel for an installed page that has none.
+- [x] The release-group fallback: a release with no approved image — or one the
+      lookup reports as `artwork: false` — borrows `/release-group/{id}/`,
+      asked after the release's own archive, from the loaded release's group ID
+      with the album's native ID behind it, and the tab names the release the
+      image came from.
 - [x] The folder line: proposed from the selection with its count, the other
       folders offered beside it, and a single-folder album naming its folder
       without a control.
@@ -1118,7 +1125,9 @@ list are still open.
 - Back covers, booklets, medium images, and a picker for the archive's other
   images: the front is the cover, and the other types are counted in the tab.
 - Resizing, cropping or converting: a size is what the archive holds.
-- Artwork for a release group with no front image, or from another provider.
+- Artwork from another provider than the Cover Art Archive. A release group
+  with no front image is not a separate case: its first approved image is used,
+  as the release's own is.
 - Writing one file into every folder the selection spans: the window proposes
   one folder and writes there, so a two-folder album gets artwork where the user
   chose it rather than a copy in each.

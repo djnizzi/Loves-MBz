@@ -25,10 +25,10 @@ localRequirejs('mbzMbgid');
  * carries its channel separately, so a test build names it there.
  */
 var ADDON_VERSION = '0.9.0';
-var BUILD_CHANNEL = 'rc1';   // '' for a release build
+var BUILD_CHANNEL = 'rc2';   // '' for a release build
 
 /* Filled in by tools/build-mmip.js; empty when the dialog runs from source. */
-var BUILD_TIME = '2026-12-01 18:35';
+var BUILD_TIME = '2026-12-01 21:11';
 
 /* Restored whenever a release finally loads, so an error note does not linger. */
 var DEFAULT_NOTE = _('Nothing is written until Apply. Closing the window writes nothing.');
@@ -2393,6 +2393,7 @@ function init(params) {
         var previewText = makeNode('div', 'mbzCoverPreviewText', 'coverPreviewText');
         var heading = makeNode('div', 'mbzCoverHeading', 'coverHeading');
         var library = makeNode('div', 'mbzNote', 'coverLibrary');
+        var sourceLine = makeNode('div', 'mbzNote mbzCoverSource mbzHidden', 'coverSource');
         var scopeLine = makeNode('div', 'mbzNote mbzHidden', 'coverScope');
         var table = makeNode('table', 'mbzTable mbzHidden', 'coverTable');
         var thead = makeNode('thead');
@@ -2420,6 +2421,7 @@ function init(params) {
         previewRow.appendChild(preview);
         previewText.appendChild(heading);
         previewText.appendChild(library);
+        previewText.appendChild(sourceLine);
         previewText.appendChild(scopeLine);
         previewRow.appendChild(previewText);
         folderRow.appendChild(folderLine);
@@ -2443,6 +2445,7 @@ function init(params) {
         UI.coverPreview = preview;
         UI.coverHeading = heading;
         UI.coverLibrary = library;
+        UI.coverSource = sourceLine;
         UI.coverScope = scopeLine;
         UI.coverTable = table;
         UI.coverRows = body;
@@ -2575,6 +2578,13 @@ function init(params) {
         if (UI.btnCoverRetry) show(UI.btnCoverRetry, cover.retryable);
         if (UI.coverLibrary) UI.coverLibrary.textContent = cover.libraryLine;
 
+        var sourceText = coverSourceText();
+
+        if (UI.coverSource) {
+            UI.coverSource.textContent = sourceText;
+            show(UI.coverSource, ready && !!sourceText);
+        }
+
         if (UI.coverScope) {
             var tagOnly = !!(state.scope && state.scope.tagOnly);
 
@@ -2680,9 +2690,55 @@ function init(params) {
     }
 
     /**
+     * The release group a release with no art borrows from: the loaded
+     * release's own group, and the album's native release-group ID when the
+     * release carries none.
+     */
+    function coverGroupId() {
+        var release = state.hasRelease ? state.release : null;
+        var groupId = release && release['release-group'] ? release['release-group'].id : '';
+
+        if (!groupId && state.natives) groupId = state.natives.releaseGroupId;
+
+        return mbzTagText(groupId);
+    }
+
+    /** The title of the release a group image came from, when the window knows it. */
+    function coverSourceRelease(id) {
+        var wanted = String(id || '').toLowerCase();
+
+        if (!wanted) return '';
+
+        var release = state.hasRelease ? state.release : null;
+
+        if (release && String(release.id || '').toLowerCase() === wanted) return mbzTagText(release.title);
+
+        var known = (state.groupReleases || []).filter(function (item) {
+            return String((item && item.id) || '').toLowerCase() === wanted;
+        })[0];
+
+        return known ? mbzTagText(known.title) : '';
+    }
+
+    /**
+     * Which release the drawn image came from. A group's cover is one chosen
+     * release's front, so the tab names that release instead of passing the
+     * image off as this pressing's own.
+     */
+    function coverSourceText() {
+        if (!cover.index || cover.index.kind !== 'group') return '';
+
+        var named = coverSourceRelease(cover.index.sourceId) || cover.index.sourceId;
+
+        return named
+            ? sprintf(_('This release has no cover art of its own, so its release group\'s cover is used; it comes from %s.'), named)
+            : _('This release has no cover art of its own, so its release group\'s cover is used.');
+    }
+
+    /**
      * Reads the archive for the loaded release and offers what the setting
      * leaves on. `gateFor` is the release lookup's own answer: no artwork means
-     * no request to the archive at all.
+     * the release's archive is not asked at all — the release group's is.
      */
     function refreshCoverAsync() {
         if (!UI.panelCover || !art) return Promise.resolve();
@@ -2715,12 +2771,12 @@ function init(params) {
             return Promise.resolve();
         }
 
-        var gate = art.gateFor(release);
+        var gate = art.gateFor(release, coverGroupId());
         cover.gate = gate;
 
         if (!gate.ask) {
             cover.phase = 'none';
-            setCoverMessage(_('MusicBrainz reports no cover art for this release.'), false);
+            setCoverMessage(_('MusicBrainz reports no cover art for this release, and its release group has no ID to borrow a cover from.'), false);
             renderCover();
             return Promise.resolve();
         }
@@ -2741,7 +2797,10 @@ function init(params) {
         });
         renderCover();
 
-        var work = window.localPromise(art.fetchIndexAsync(releaseId)).then(function (index) {
+        // `artwork: false` names no release archive worth asking, so the group
+        // is the whole lookup; otherwise the release is asked first and the
+        // engine borrows the group's cover when the release has none.
+        var work = window.localPromise(art.fetchIndexAsync(gate.release ? releaseId : '', gate.group)).then(function (index) {
             if (window._cleanUpCalled || token !== cover.token) return null;
 
             cover.index = index;
@@ -2750,7 +2809,9 @@ function init(params) {
 
             if (!described.count) {
                 cover.phase = 'none';
-                setCoverMessage(_('The Cover Art Archive has no approved artwork for this release.'), false);
+                setCoverMessage(gate.group
+                    ? _('The Cover Art Archive has no approved artwork for this release or its release group.')
+                    : _('The Cover Art Archive has no approved artwork for this release.'), false);
                 renderCover();
                 return null;
             }

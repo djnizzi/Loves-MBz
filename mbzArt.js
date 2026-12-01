@@ -9,6 +9,12 @@
  * `coverartarchive.org`, with its own URLs, its own failures and its own
  * storage model in MediaMonkey. This module owns all three.
  *
+ * A release with no art of its own borrows its release group's: the group
+ * endpoint answers with one representative image and names the release it was
+ * taken from, so a pressing that never got a sleeve still shows the cover its
+ * group has. `artwork: false` therefore starts the group path rather than
+ * ending the tab, and the group's index is cached under its own key.
+ *
  * Artwork is the add-on's second write path, beside `mbzApply`. It writes no
  * native field and no extended tag: only cover lists, through MediaMonkey's own
  * cover API, and it never touches `Albums` or `Artists` — a selection outside
@@ -26,7 +32,17 @@
     var SETTING_VERSION = 1;
 
     var ARCHIVE_ROOT = 'https://coverartarchive.org/release/';
+    var GROUP_ROOT = 'https://coverartarchive.org/release-group/';
+
+    /*
+     * A group's art belongs to the group, not to the release it was sourced
+     * from, so its parsed index is cached under its own key: asking for the
+     * release later must never hand back the group's answer.
+     */
+    var GROUP_CACHE_PREFIX = 'group:';
     var GUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+    /* Unanchored: the group payload names its source release by URL. */
+    var GUID_IN_TEXT = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/;
     var IMAGE_EXT = /\.(jpe?g|png|gif|webp)$/i;
 
     /* A file name, not a path: no separator, no drive letter, no `..`. */
@@ -208,6 +224,13 @@
         return GUID_RE.test(id) ? id : '';
     }
 
+    /** The first MusicBrainz ID in a URL, or '' when there is none. */
+    function guidFromUrl(url) {
+        var match = GUID_IN_TEXT.exec(String(url || '').toLowerCase());
+
+        return match ? match[0] : '';
+    }
+
     function hostFetch() {
         return (typeof window !== 'undefined' && window.mbzFetch) || null;
     }
@@ -330,8 +353,12 @@
      * The index as the tab uses it: approved images only, because an image
      * still awaiting votes is not the cover the community accepted. The size
      * aliases are folded, so every caller sees `250`, `500` and `1200`.
+     *
+     * `kind` says which endpoint answered, and a release-group payload also
+     * names the release the image was taken from (`payload.release`), so the
+     * tab can say whose cover it is showing.
      */
-    function parseIndex(payload) {
+    function parseIndex(payload, kind) {
         var raw = (payload && Array.isArray(payload.images)) ? payload.images : [];
         var images = [];
 
@@ -353,7 +380,15 @@
             });
         });
 
-        return { images: images, count: images.length };
+        var source = String((payload && payload.release) || '');
+
+        return {
+            images: images,
+            count: images.length,
+            kind: kind === 'group' ? 'group' : 'release',
+            source: source,
+            sourceId: guidFromUrl(source)
+        };
     }
 
     /** The front image, or the first approved one when none is marked front. */
@@ -374,30 +409,49 @@
         return {
             count: count,
             front: !!(image && image.front),
-            hasImage: !!image
+            hasImage: !!image,
+            from: (index && index.kind === 'group') ? 'group' : 'release',
+            source: (index && index.source) || '',
+            sourceId: (index && index.sourceId) || ''
         };
     }
 
     /**
-     * Whether the archive is worth asking at all, read from the release lookup.
-     * `artwork: false` is the gate: no request, and the tab says MusicBrainz
-     * reports no art. `front: false` is not a gate — it is a community choice
-     * that can lag the archive, so a release with art is still asked.
+     * Whether the archive is worth asking, and which of its two endpoints is
+     * asked first, read from the release lookup. `release` says whether the
+     * release's own archive is asked; `group` is the release group that stands
+     * in when it is not. `artwork: false` used to end the tab; now it borrows
+     * the group's cover, since a group often carries the front a pressing never
+     * got — with no group there is nothing left to ask, and the tab says so.
+     * `front: false` is not a gate: it is a community choice that can lag the
+     * archive, so a release with art is still asked.
      */
-    function gateFor(release) {
+    function gateFor(release, groupId) {
+        var group = normalizeReleaseId(groupId);
         var report = (release && release['cover-art-archive']) || null;
 
-        if (!report) return { ask: true, reason: 'unreported', count: 0, front: false };
+        if (!report) {
+            return { ask: true, reason: 'unreported', count: 0, front: false, release: true, group: group };
+        }
 
         if (report.artwork === false) {
-            return { ask: false, reason: 'no-artwork', count: 0, front: false };
+            return {
+                ask: !!group,
+                reason: 'no-artwork',
+                count: 0,
+                front: false,
+                release: false,
+                group: group
+            };
         }
 
         return {
             ask: true,
             reason: report.front === false ? 'no-front' : 'front',
             count: report.count || 0,
-            front: report.front !== false
+            front: report.front !== false,
+            release: true,
+            group: group
         };
     }
 
@@ -446,19 +500,76 @@
         return null;
     }
 
-    async function fetchIndexAsync(releaseId) {
-        var id = normalizeReleaseId(releaseId);
+    /** The release group's own archive, asked once and cached under its key. */
+    async function fetchGroupIndexAsync(groupId) {
+        var id = normalizeReleaseId(groupId);
 
-        if (!id) throw makeError(_('There is no MusicBrainz release ID to read artwork for.'), 'missing-id');
+        if (!id) throw makeError(_('There is no MusicBrainz release group ID to read artwork for.'), 'missing-id');
 
-        var remembered = cacheGet('covers', id);
+        var remembered = cacheGet('covers', GROUP_CACHE_PREFIX + id);
         if (remembered) return remembered;
 
-        var payload = await requestAsync(ARCHIVE_ROOT + encodeURIComponent(id) + '/');
-        var parsed = parseIndex(payload);
+        var payload = await requestAsync(GROUP_ROOT + encodeURIComponent(id) + '/');
+        var parsed = parseIndex(payload, 'group');
 
-        cacheSet('covers', id, parsed);
+        cacheSet('covers', GROUP_CACHE_PREFIX + id, parsed);
         return parsed;
+    }
+
+    /**
+     * The artwork for a release: its own archive, and the release group's when
+     * the release has none to offer. An empty `releaseId` asks the group alone,
+     * which is what `artwork: false` does — there is no point asking an archive
+     * MusicBrainz has just said is empty.
+     *
+     * A group id in the cache is a group's answer, so a release is never handed
+     * one under its own key: a later press asks the release first again.
+     */
+    async function fetchIndexAsync(releaseId, groupId) {
+        var id = normalizeReleaseId(releaseId);
+        var group = normalizeReleaseId(groupId);
+
+        if (!id && !group) throw makeError(_('There is no MusicBrainz release ID to read artwork for.'), 'missing-id');
+
+        if (!id) return fetchGroupIndexAsync(group);
+
+        var remembered = cacheGet('covers', id);
+
+        if (remembered) {
+            if (remembered.count || !group) return remembered;
+
+            return fetchGroupIndexAsync(group);
+        }
+
+        var parsed = null;
+
+        try {
+            var payload = await requestAsync(ARCHIVE_ROOT + encodeURIComponent(id) + '/');
+
+            parsed = parseIndex(payload, 'release');
+            cacheSet('covers', id, parsed);
+        } catch (e) {
+            // A release with no art of its own can still borrow the group's; a
+            // busy or unreachable archive is that archive's answer, not a
+            // reason to ask a second host.
+            if (!group || (e && e.mbzCode !== 'no-art')) throw e;
+        }
+
+        if (parsed && parsed.count) return parsed;
+        if (!group) return parsed;
+
+        try {
+            return await fetchGroupIndexAsync(group);
+        } catch (e) {
+            // The group has none either: say so once, about both, rather than
+            // reporting the release's empty index as if the group was never
+            // asked.
+            if (e && e.mbzCode === 'no-art') {
+                throw makeError(_('The Cover Art Archive has no artwork for this release or its release group.'), 'no-art');
+            }
+
+            throw e;
+        }
     }
 
     /* ------------------------------------------------------------------ *
@@ -806,6 +917,7 @@
         fileNameFor: fileNameFor,
         proposeFolder: proposeFolder,
         fetchIndexAsync: fetchIndexAsync,
+        fetchGroupIndexAsync: fetchGroupIndexAsync,
         downloadAsync: downloadAsync,
         downloadSizeAsync: downloadSizeAsync,
         applyCoverAsync: applyCoverAsync

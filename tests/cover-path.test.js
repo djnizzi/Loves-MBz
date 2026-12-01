@@ -43,7 +43,8 @@ const applyCode = stripComments(read('mbzApply.js'));
  * -------------------------------------------------------------------------- */
 
 for (const name of ['coverSizes', 'readCoverSetting', 'writeCoverSetting', 'parseIndex',
-    'chooseImage', 'proposeFolder', 'fileNameFor', 'applyCoverAsync', 'fetchIndexAsync']) {
+    'chooseImage', 'proposeFolder', 'fileNameFor', 'applyCoverAsync', 'fetchIndexAsync',
+    'fetchGroupIndexAsync']) {
     assert.strictEqual(typeof art[name], 'function', name + ' must be exported');
 }
 
@@ -213,6 +214,32 @@ assert.strictEqual(art.gateFor({ 'cover-art-archive': { artwork: true, front: fa
 assert.strictEqual(art.gateFor({ 'cover-art-archive': { artwork: true, front: true, count: 3 } }).count, 3,
     'the release lookup supplies the count, so the tab can say it without asking');
 assert.strictEqual(art.gateFor({}).ask, true, 'a release with no report at all is asked about');
+
+// A release with no art of its own borrows its release group's cover, so
+// `artwork: false` starts the group path instead of ending the tab.
+const groupMbid = '66666666-6666-4666-8666-666666666666';
+const bareMbid = '55555555-5555-4555-8555-555555555555';
+const ownMbid = '44444444-4444-4444-8444-444444444444';
+const emptyMbid = '88888888-8888-4888-8888-888888888888';
+const sourceMbid = '77777777-7777-4777-8777-777777777777';
+
+const noArtWithGroup = art.gateFor({ 'cover-art-archive': { artwork: false } }, groupMbid);
+assert.strictEqual(noArtWithGroup.ask, true, 'artwork: false with a release group still asks, at the group');
+assert.strictEqual(noArtWithGroup.release, false, 'and does not ask the release archive');
+assert.strictEqual(noArtWithGroup.group, groupMbid, 'the group travels in the gate');
+assert.strictEqual(noArtWithGroup.reason, 'no-artwork');
+assert.strictEqual(art.gateFor({ 'cover-art-archive': { artwork: false } }, 'not-an-mbid').ask, false,
+    'a group ID that is not an MBID leaves nothing to ask');
+assert.strictEqual(art.gateFor({ 'cover-art-archive': { artwork: true, front: true } }, groupMbid).release, true,
+    'a release with art is asked first, group or no group');
+
+// The group's payload names the release the image was taken from.
+assert.strictEqual(art.parseIndex({
+    images: [], release: 'https://musicbrainz.org/release/' + sourceMbid
+}).sourceId, sourceMbid, 'a release-group index carries its source release');
+assert.strictEqual(art.parseIndex({ images: [] }).kind, 'release', 'a bare payload is a release index');
+assert.strictEqual(art.describeIndex({ kind: 'group', images: [{}], sourceId: sourceMbid }).from, 'group',
+    'the tab can tell a borrowed cover from the release\'s own');
 
 // --------------------------------------------------------------------------
 // Names
@@ -408,7 +435,14 @@ assert.match(dialogCode, /function buildTabBar[\s\S]{0,1200}'tabCover'/, 'and dr
 
 // The tab reads the archive behind the release's own gate, offers what the
 // setting leaves on, proposes a folder, and writes through the one artwork path.
-assert.match(dialogCode, /art\.gateFor\(/, 'no artwork reported means no request to the archive');
+assert.match(dialogCode, /art\.gateFor\(release, coverGroupId\(\)\)/, 'the gate is told the release group');
+assert.match(dialogCode, /function coverGroupId[\s\S]{0,400}state\.natives[\s\S]{0,80}releaseGroupId/,
+    'the group ID comes from the loaded release, then the album\'s native ID');
+assert.match(dialogCode, /art\.fetchIndexAsync\(gate\.release \? releaseId : '', gate\.group\)/,
+    'artwork: false asks the group instead of stopping');
+assert.match(dialogCode, /function coverSourceText[\s\S]{0,1200}release group/,
+    'the tab says the borrowed cover came from the release group');
+assert.match(dialogCode, /mbzCoverSource/, 'the tab has a line for the source release');
 assert.match(dialogCode, /art\.fetchIndexAsync\(/, 'the index is read through the engine');
 assert.match(dialogCode, /art\.coverSizes\(\)/, 'the setting decides which sizes are offered');
 assert.match(dialogCode, /art\.proposeFolder\(/, 'the folder is proposed from the selection');
@@ -488,6 +522,93 @@ const artIndex = art.parseIndex({ images: [{
 }] });
 
 (async () => {
+    // ---------------------------------------------------------------------
+    // The release-group fallback, against a fake Cover Art Archive
+    // ---------------------------------------------------------------------
+
+    const archiveCalls = [];
+    const archiveAnswers = new Map();
+    const archiveUrl = (path) => 'https://coverartarchive.org/' + path + '/';
+    const front = (url) => ({
+        approved: true, front: true, image: url, thumbnails: { '500': url + '-500.jpg' }
+    });
+
+    archiveAnswers.set(archiveUrl('release/' + ownMbid), { images: [front('https://archive.org/own.png')] });
+    archiveAnswers.set(archiveUrl('release/' + emptyMbid), { images: [] });
+    archiveAnswers.set(archiveUrl('release-group/' + groupMbid), {
+        images: [front('https://archive.org/group.png')],
+        release: 'https://musicbrainz.org/release/' + sourceMbid
+    });
+
+    // The archive is asked through the same queue and spacing the add-on uses,
+    // so the stub keeps those two entry points and answers from the table.
+    function FakeArchiveRequest() {
+        this.readyState = 0;
+        this.status = 0;
+        this.responseText = '';
+        this.headers = {};
+    }
+
+    FakeArchiveRequest.prototype.open = function (method, url) { this.url = url; };
+    FakeArchiveRequest.prototype.setRequestHeader = function (name, value) { this.headers[name] = value; };
+    FakeArchiveRequest.prototype.abort = function () {};
+    FakeArchiveRequest.prototype.send = function () {
+        archiveCalls.push(this.url);
+
+        const answer = archiveAnswers.get(this.url);
+
+        if (answer === undefined) {
+            this.status = 404;
+        } else {
+            this.status = 200;
+            this.responseText = JSON.stringify(answer);
+        }
+
+        this.readyState = 4;
+        if (this.onreadystatechange) this.onreadystatechange();
+    };
+
+    global.XMLHttpRequest = FakeArchiveRequest;
+    global.window.mbzFetch = {
+        userAgent: mbzFetch.userAgent,
+        enqueueAsync: (work) => work(),
+        awaitSlotAsync: async () => {},
+        cacheGet: () => null,
+        cacheSet: () => {}
+    };
+
+    const ownIndex = await art.fetchIndexAsync(ownMbid, groupMbid);
+    assert.strictEqual(ownIndex.kind, 'release', 'a release with art of its own is not lent the group\'s');
+    assert.deepStrictEqual(archiveCalls, [archiveUrl('release/' + ownMbid)], 'and the group is never asked');
+
+    archiveCalls.length = 0;
+    const borrowed = await art.fetchIndexAsync(bareMbid, groupMbid);
+    assert.strictEqual(borrowed.kind, 'group', 'a release with no art uses the group\'s');
+    assert.strictEqual(borrowed.count, 1, 'the group\'s images are offered');
+    assert.strictEqual(borrowed.sourceId, sourceMbid, 'and the index says which release it came from');
+    assert.deepStrictEqual(archiveCalls,
+        [archiveUrl('release/' + bareMbid), archiveUrl('release-group/' + groupMbid)],
+        'the release is asked first, the group second');
+
+    archiveCalls.length = 0;
+    const borrowedFromEmpty = await art.fetchIndexAsync(emptyMbid, groupMbid);
+    assert.strictEqual(borrowedFromEmpty.kind, 'group',
+        'an index with no approved image borrows the group too');
+
+    archiveCalls.length = 0;
+    const groupOnly = await art.fetchIndexAsync('', groupMbid);
+    assert.strictEqual(groupOnly.kind, 'group', 'artwork: false asks the group alone');
+    assert.deepStrictEqual(archiveCalls, [archiveUrl('release-group/' + groupMbid)], 'and never the release');
+
+    await assert.rejects(art.fetchIndexAsync('', ''), (error) => error.mbzCode === 'missing-id',
+        'no ID at all is refused before any request');
+
+    await assert.rejects(art.fetchIndexAsync(bareMbid, sourceMbid),
+        (error) => error.mbzCode === 'no-art' && /release group/.test(error.message),
+        'both empty is one sentence about the release group');
+
+    global.window.mbzFetch = mbzFetch;
+
     // One size into the tag, one download for two tracks.
     const first = fakeTrack('C:\\Music\\A\\01.mp3');
     const second = fakeTrack('C:\\Music\\A\\02.mp3');

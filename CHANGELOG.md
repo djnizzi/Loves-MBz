@@ -35,10 +35,19 @@ size goes is yours to decide.
   drive letter or `..` is refused and the size keeps its default, and two folder
   sizes resolving to one file name write the first and refuse the second, by
   name, rather than overwriting it.
+- **A release with no art borrows its group's.** When the release's own archive
+  has no approved image — or the release lookup already says `artwork: false` —
+  the tab asks `coverartarchive.org/release-group/{id}/` once and names the
+  release the image came from, because a group's cover is one chosen release's
+  front rather than this pressing's. The group ID is the loaded release's, with
+  the album's native release-group ID behind it, and a release with no group to
+  fall back on says so instead of going quiet.
 - **The archive's failures are its own.** `artwork: false` in the release
-  lookup means no request to the archive at all; `front: false` does not, because
-  that flag can lag the archive. A 404 means no art, a 503 means the archive is
-  busy, and neither is reported as a MusicBrainz failure. The archive is asked
+  lookup keeps the release's archive out of the request; `front: false` does
+  not, because that flag can lag the archive. A 404 means no art, a 503 means
+  the archive is busy, and neither is reported as a MusicBrainz failure — a
+  release and its group with no art between them get one sentence, not two
+  errors. The archive is asked
   through the release lookup's own queue and spacing, the parsed index joins the
   shared cache, and a thumbnail that is not there steps up to the next larger
   size and then to the original, saying which size it wrote.

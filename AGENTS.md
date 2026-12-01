@@ -86,8 +86,12 @@ The contract:
    by the engine and the tab and written by `config.js` alone. A name typed in
    the tab applies to that window's press and is gone with it.
 5. **The archive is asked like MusicBrainz.** Through `mbzFetch.enqueueAsync`
-   and `awaitSlotAsync`, with its own errors, and only when the release lookup's
-   `cover-art-archive.artwork` is not false.
+   and `awaitSlotAsync`, with its own errors. The release's own archive is asked
+   unless the release lookup says `cover-art-archive.artwork: false`; either
+   way the release group's archive (`release-group/{id}/`) stands in when the
+   release has no approved image, and the tab names the release the image came
+   from. The group ID is the loaded release's, with the album's native
+   release-group ID behind it.
 6. **Nothing is replaced by default.** A track with a front cover is kept unless
    the tab's replace tick is set, and that tick is never stored.
 7. **The bytes are never kept.** A size is downloaded into `getTempFilePathAsync`

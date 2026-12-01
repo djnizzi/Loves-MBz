@@ -683,15 +683,27 @@ size fallback, the folder proposal, the file names and the only cover write
 path. `mbzFetch.js` supplies the queue (`enqueueAsync`), the spacing
 (`awaitSlotAsync`), the `User-Agent` and the shared cache bags.
 
-- **The gate is the release lookup's own answer.** `gateFor(release)` reads
-  `cover-art-archive` from the release MusicBrainz already returned, so asking
-  costs nothing. `artwork: false` means no request to the archive at all;
-  `front: false` does not, because that flag is a community choice that can lag
-  the archive, and an unreported release is asked about.
-- **The index.** `fetchIndexAsync(releaseId)` asks
-  `https://coverartarchive.org/release/{mbid}/` inside `enqueueAsync`, after
-  `awaitSlotAsync`, so the archive takes the same one-request-at-a-time slot as
-  MusicBrainz and no call site can bypass it. `parseIndex` keeps **approved**
+- **The gate is the release lookup's own answer.** `gateFor(release, groupId)`
+  reads `cover-art-archive` from the release MusicBrainz already returned, so
+  asking costs nothing, and returns which archive is asked first: `release` for
+  the release's own, `group` for the release group that stands in.
+  `artwork: false` drops the release's archive and asks the group alone — a
+  group often carries the front a pressing never got — and with no group ID
+  there is nothing left to ask. `front: false` is not a gate, because that flag
+  is a community choice that can lag the archive, and an unreported release is
+  asked about.
+- **The index, and the release-group stand-in.** `fetchIndexAsync(releaseId,
+  groupId)` asks `https://coverartarchive.org/release/{mbid}/` inside
+  `enqueueAsync`, after `awaitSlotAsync`, so the archive takes the same
+  one-request-at-a-time slot as MusicBrainz and no call site can bypass it. When
+  the release has no approved image — a 404, or an index that lists none — the
+  group's archive at `https://coverartarchive.org/release-group/{mbid}/` is
+  asked once, and the tab names the release the image came from, which that
+  payload carries as `release`. A borrowed index is cached under a `group:`
+  key, so a later press still asks the release first, and the two failures — no
+  art on either, or a busy or unreachable archive — are reported apart. The
+  group ID is `release['release-group'].id` with `state.natives.releaseGroupId`
+  behind it. `parseIndex` keeps **approved**
   images only (a pending image is not the cover the community accepted), folds
   the deprecated `small`/`large` aliases into 250/500, and records the original
   URL. `chooseImage` and `downloadSizeAsync` step 250 → 500 → 1200 → original
