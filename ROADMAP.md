@@ -743,9 +743,11 @@ add-on as a whole, plus one per job. All four draw with the skin's colour.
       `skin/icon/lovesMBzRelease.svg` and `loves-mbz.png` (the add-on icon
       `info.json` names), keeping the `textColor` class and the file names so
       the UI needs no change.
-- [ ] Check the two toolbar icons and the three menu glyphs at 16, 24 and 32 px,
-      light and dark, and settle whether the release icon stays a link arrow or
-      becomes the MusicBrainz mark.
+- [x] The glyphs are confirmed in MediaMonkey: both right-hand strip buttons
+      and all three **Edit → Tag Tools** entries resolve to their files and read
+      correctly (owner, 0.8.0).
+- [ ] Settle whether the release icon stays a link arrow or becomes the
+      MusicBrainz mark; the owner's redraw replaces the artwork either way.
 - [x] Drop the channel for release: `BUILD_CHANNEL = ''`, `LovesMBz.mmip`,
       tag `v0.8.0`, package on the GitHub release.
 
