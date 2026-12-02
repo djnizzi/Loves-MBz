@@ -2225,7 +2225,18 @@ global.app = {
             setAttribute(name, value) { this.attrs[name] = value; },
             getAttribute(name) { return this.attrs[name]; },
             appendChild(child) { this.children.push(child); return child; },
-            querySelector() { return null; }
+            querySelector(selector) {
+                const wanted = String(selector || '').replace(/^[^a-z]*/i, '').toLowerCase();
+                const walk = (node) => {
+                    for (const child of node.children || []) {
+                        if (String(child.tag).toLowerCase() === wanted) return child;
+                        const found = walk(child);
+                        if (found) return found;
+                    }
+                    return null;
+                };
+                return walk(this);
+            }
         };
     }
 
@@ -2279,8 +2290,14 @@ global.app = {
     assert.match(read('config.html'), /line-height: 1\.35/,
         'the configuration note must pin its own line height');
 
+    // A row's box is the host's control when the panel makes one, and a plain
+    // input when it will not: the page draws either.
+    const boxChecked = (box) => (box && box.controlClass
+        ? !!box.controlClass.checked
+        : !!(box && box.children && box.children.some((child) => child.checked === true)));
+
     const ticks = (info) => (info.rows || [])
-        .filter((row) => row.box.controlClass.checked)
+        .filter((row) => boxChecked(row.box))
         .map((row) => row.key);
 
     // The page's copy of the set rule and the engine's must read every stored
@@ -2399,16 +2416,46 @@ global.app = {
     assert.deepStrictEqual(ticks(delegated), ['title', 'barcode'],
         'with the engine present the page draws the engine\'s answer');
 
-    // A control that will not initialise must say so, keep no rows to save, and
-    // leave the setting alone.
+    // The Addons panel does not make every control this page asks for: a class
+    // it does not carry throws inside the host. That must cost the control its
+    // skin, never the page its list — 0.9.0-rc2 drew only the failure note.
+    //
+    // The engine is off this window again: the panel writes its own settings,
+    // which is what this part measures.
+    global.window = {};
+
     configSettings.lovesMBzFieldSet = JSON.stringify({ version: 1, keys: ['title'] });
-    configSettings.lovesMBzToolbarButton = false;
 
     const realInitialize = global.initializeControl;
 
     global.initializeControl = () => { throw new Error('the control would not initialise'); };
     configInfo.load(configPanel, {});
     global.initializeControl = realInitialize;
+
+    assert.strictEqual(configInfo.rows.length, allFieldKeys.length,
+        'a host that will not make its controls still draws every field, with plain ones');
+    assert.deepStrictEqual(ticks(configInfo), ['title'],
+        'and ticks the plain boxes from the saved set');
+
+    configInfo.rows.find((row) => row.key === 'composer').box.children[0].checked = true;
+    configInfo.save(configPanel, {});
+
+    const plainKeys = JSON.parse(configSettings.lovesMBzFieldSet).keys;
+
+    assert.ok(plainKeys.indexOf('title') !== -1, 'a plain box keeps what was ticked');
+    assert.ok(plainKeys.indexOf('composer') !== -1,
+        'save reads the plain boxes the host would not skin');
+
+    // A list that cannot be read at all is a failure, not an empty answer: the
+    // page says so, keeps no rows to save, and leaves the setting alone.
+    configSettings.lovesMBzFieldSet = JSON.stringify({ version: 1, keys: ['title'] });
+    configSettings.lovesMBzToolbarButton = false;
+
+    const realAttribute = rowsHost.getAttribute;
+
+    rowsHost.getAttribute = () => { throw new Error('the list would not read'); };
+    configInfo.load(configPanel, {});
+    rowsHost.getAttribute = realAttribute;
 
     const said = rowsHost.children[rowsHost.children.length - 1];
 

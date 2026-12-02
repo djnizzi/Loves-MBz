@@ -25,10 +25,10 @@ localRequirejs('mbzMbgid');
  * carries its channel separately, so a test build names it there.
  */
 var ADDON_VERSION = '0.9.0';
-var BUILD_CHANNEL = 'rc2';   // '' for a release build
+var BUILD_CHANNEL = 'rc3';   // '' for a release build
 
 /* Filled in by tools/build-mmip.js; empty when the dialog runs from source. */
-var BUILD_TIME = '2026-12-01 21:11';
+var BUILD_TIME = '2026-12-02 12:14';
 
 /* Restored whenever a release finally loads, so an error note does not linger. */
 var DEFAULT_NOTE = _('Nothing is written until Apply. Closing the window writes nothing.');
@@ -2292,10 +2292,10 @@ function init(params) {
 
         box.setAttribute('data-control-class', 'Checkbox');
 
-        if (typeof initializeControl === 'function') initializeControl(box);
+        var control = mbzTagControl(box);
 
-        if (box.controlClass) {
-            box.controlClass.checked = !!checked;
+        if (control) {
+            control.checked = !!checked;
             return box;
         }
 
@@ -2322,11 +2322,11 @@ function init(params) {
 
         node.setAttribute('data-control-class', 'Dropdown');
 
-        if (typeof initializeControl === 'function') initializeControl(node);
+        var control = mbzTagControl(node);
 
-        if (node.controlClass && node.controlClass.items) {
-            node.controlClass.items = folders.map(function (folder) { return folder.path; });
-            node.controlClass.selectedIndex = 0;
+        if (control && control.items) {
+            control.items = folders.map(function (folder) { return folder.path; });
+            control.selectedIndex = 0;
             return node;
         }
 
@@ -2655,7 +2655,23 @@ function init(params) {
             return;
         }
 
-        window.localPromise(track.loadCoverListAsync()).then(function (list) {
+        // The host's answer as it comes, read through its own `then`: the list
+        // is the host's object, and handing it to `window.localPromise` is what
+        // raised "promise.then1 is not a function" here (0.9.0-rc2).
+        var listed = null;
+
+        try {
+            listed = track.loadCoverListAsync();
+        } catch (e) {
+            listed = null;
+        }
+
+        if (!listed || typeof listed.then !== 'function') {
+            if (UI.coverLibrary) UI.coverLibrary.textContent = _('Library: no cover art');
+            return;
+        }
+
+        listed.then(function (list) {
             if (window._cleanUpCalled) return;
 
             var covers = Array.isArray(list) ? list : [];
@@ -2800,7 +2816,10 @@ function init(params) {
         // `artwork: false` names no release archive worth asking, so the group
         // is the whole lookup; otherwise the release is asked first and the
         // engine borrows the group's cover when the release has none.
-        var work = window.localPromise(art.fetchIndexAsync(gate.release ? releaseId : '', gate.group)).then(function (index) {
+        // The engine's own promise, read through its own `then`: `window.localPromise`
+        // adopts what it is given through MediaMonkey's promise methods, and on
+        // this tab that surfaced as "promise.then1 is not a function" (0.9.0-rc2).
+        var work = art.fetchIndexAsync(gate.release ? releaseId : '', gate.group).then(function (index) {
             if (window._cleanUpCalled || token !== cover.token) return null;
 
             cover.index = index;
@@ -2852,7 +2871,12 @@ function init(params) {
             refreshCoverLibraryLine();
             renderCover();
 
-            return downloadPreviewAsync(token);
+            // The preview is its own piece of work, tracked by its own ring:
+            // returning its promise here would hand a promise to the reader of
+            // this one, and the tab has nothing to do with its answer.
+            downloadPreviewAsync(token);
+
+            return null;
         });
 
         return trackWork(handledInWindow(work, function (error) {
@@ -2879,7 +2903,7 @@ function init(params) {
 
         if (!choice) return null;
 
-        var work = window.localPromise(art.downloadAsync(choice.url)).then(function (file) {
+        var work = art.downloadAsync(choice.url).then(function (file) {
             if (window._cleanUpCalled || token !== cover.token || !file) return null;
 
             cover.previewFile = file;
@@ -3007,7 +3031,7 @@ function init(params) {
             };
         });
 
-        var work = window.localPromise(art.applyCoverAsync(plan, choices)).then(function (result) {
+        var work = art.applyCoverAsync(plan, choices).then(function (result) {
             if (window._cleanUpCalled) return;
 
             rememberCoverTemp(result.tempFiles);

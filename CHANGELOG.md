@@ -11,6 +11,21 @@ release has artwork; the images themselves come from a second host, with its own
 URLs, its own failures and its own storage model in MediaMonkey — and where each
 size goes is yours to decide.
 
+- **The Cover art tab opens.** Its first read threw *promise.then1 is not a
+  function*: the tab handed the archive's own promise — an `async` result — and
+  the first selected track's cover list to `window.localPromise`, which adopts
+  what it is given through MediaMonkey's promise methods. Both are read through
+  their own `then` now, the preview is started rather than returned into the
+  index's chain, and a host that hands back no promise leaves the library line
+  empty instead of taking the tab down with it.
+- **The configuration page survives a panel that will not make its controls.**
+  `initializeControl` throws for a control class the Addons dialog does not
+  carry, and rc2 asked it for a `Dropdown` and an `Edit` there: the page drew
+  its failure note and no rows at all. Every host control is asked for inside
+  one guarded helper, with a plain checkbox, select or text field standing in
+  when it will not come; the Cover art group draws into its own container, so a
+  cover row that fails says so in its own place and leaves the field list above
+  it standing.
 - **A fourth tab: Cover art.** It draws the cover, names what the library
   already has (*Library: 1 front cover, 600×600, in the tag*), and offers a row
   per size the configuration leaves on: where it goes, the file name it will be

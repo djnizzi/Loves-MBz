@@ -405,11 +405,17 @@ heading.
   staging would not narrow that — the page would still run in the host's dialog
   — and it would make Cancel claim to undo work it had already saved.
 
-  A page that cannot draw its list says so on the panel: a control that will not
-  initialise replaces the rows with a sentence naming the failure, and `save`
-  writes only the two toolbar switches before returning, because an empty list
-  is a real answer and must never be produced by a failure. The guard covers
-  both.
+  A control the Addons panel will not make costs that control its skin, not the
+  page its list. `initializeControl` throws for a control class the panel does
+  not carry — rc2 asked it for a `Dropdown` and an `Edit` there, and the page
+  drew nothing but its failure note — so every host control is asked for through
+  one guarded helper, and a plain checkbox, select or text field stands in when
+  the host will not make one. The Cover art group draws into its own container,
+  so a group that fails names the failure in its own place and leaves the field
+  list above it alone. A list that cannot be read or drawn at all still says so
+  on the panel, and `save` writes only the two toolbar switches before
+  returning, because an empty list is a real answer and must never be produced
+  by a failure. The guards cover all three.
 
 ### The toolbar button
 
@@ -743,6 +749,15 @@ path. `mbzFetch.js` supplies the queue (`enqueueAsync`), the spacing
   the folder proposal (`proposeFolder`: most frequent directory, ties in
   selection order, tracks with no path ignored) and the replace tick. Nothing
   in the tab writes the setting.
+
+  The tab's work runs on the engine's own promises and on the host's own `then`.
+  `window.localPromise` adopts what it is given through MediaMonkey's promise
+  methods, and handing it the archive's `async` result and the first track's
+  cover list raised **promise.then1 is not a function** on the tab's first open
+  (0.9.0-rc2). The index, the download and the write are read through their own
+  `then`; the preview is started rather than returned into the index's chain, so
+  no promise of the tab's is adopted by another; and a host that hands back no
+  promise leaves the library line empty instead of taking the tab down.
 
 ### The release response, field by field
 

@@ -312,6 +312,16 @@ assert.match(configSource, /data-covers/, 'the page reads the list the package w
 assert.match(configSource, /function normalizeCovers/, 'the page keeps the setting\'s rule in full');
 assert.match(configSource, /writeCovers\(\{ version: COVER_SETTING_VERSION, sizes: sizes \}\)/,
     'the page writes the sizes it drew, exactly as they are on screen');
+
+// A control the Addons panel will not make costs that control its skin, not the
+// page its list: rc2 asked for a Dropdown there and drew nothing but the
+// failure note.
+assert.match(configSource, /function hostControl/, 'every host control is asked for through one guarded helper');
+assert.doesNotMatch(stripComments(configSource),
+    /if \(typeof initializeControl === 'function'\) initializeControl\(/,
+    'and never called bare');
+assert.match(configSource, /this\.drawCovers\(doc, coverHost, coverTable\(host\)\)/,
+    'the cover group draws in its own container');
 assert.doesNotMatch(stripComments(configSource), /applyCoverAsync|addCoverAsync|commitAsync/,
     'the configuration page must not write artwork');
 
@@ -342,14 +352,33 @@ function fakeConfigNode(tag) {
         children: [],
         style: {},
         attrs: {},
+        value: '',
+        checked: false,
         setAttribute(name, value) { this.attrs[name] = value; },
         getAttribute(name) { return this.attrs[name]; },
         appendChild(child) { this.children.push(child); return child; },
-        querySelector() { return null; }
+        querySelector(selector) {
+            const wanted = String(selector || '').replace(/^[^a-z]*/i, '').toLowerCase();
+            const walk = (node) => {
+                for (const child of node.children || []) {
+                    if (String(child.tag).toLowerCase() === wanted) return child;
+                    const found = walk(child);
+                    if (found) return found;
+                }
+                return null;
+            };
+            return walk(this);
+        }
     };
 }
 
-const configDoc = { createElement: (tag) => fakeConfigNode(tag) };
+const configDoc = {
+    createElement: (tag) => {
+        const node = fakeConfigNode(tag);
+        node.ownerDocument = configDoc;
+        return node;
+    }
+};
 const rowsHost = Object.assign(fakeConfigNode('div'), { ownerDocument: configDoc });
 
 rowsHost.attrs['data-fields'] = attributeJson((configHtml.match(/data-fields="([^"]*)"/) || [])[1]);
@@ -416,6 +445,70 @@ assert.strictEqual(savedCovers.sizes['1200'].name, 'art');
 assert.strictEqual(typeof configSettings.lovesMBzCoverArt, 'string',
     'the setting is JSON text: the host hands an object back as undefined');
 
+// The Addons panel does not make every control the page asks for: a class it
+// does not carry throws inside the host. That must cost the control its skin,
+// not the page its rows — 0.9.0-rc2 drew only the failure note.
+delete configSettings.lovesMBzCoverArt;
+
+const realInitialize = global.initializeControl;
+
+global.initializeControl = (node) => {
+    const kind = node.attrs && node.attrs['data-control-class'];
+    if (kind === 'Checkbox') { node.controlClass = { checked: false }; return; }
+    throw new Error('no such control: ' + kind);
+};
+
+configInfo.load(configPanel, {});
+global.initializeControl = realInitialize;
+
+assert.strictEqual(configInfo.covers.length, 4,
+    'the cover rows still draw when the host will not make a Dropdown or an Edit');
+
+const plainRow = configInfo.covers.find((row) => row.key === '1200');
+const plainWhere = plainRow.where.querySelector('select');
+const plainName = plainRow.name.querySelector('input');
+
+assert.ok(plainWhere && plainName,
+    'a dropdown and a field the panel will not make are plain HTML ones');
+
+plainWhere.value = 'folder';
+plainName.value = 'art';
+configInfo.save();
+
+assert.strictEqual(art.readCoverSetting().sizes['1200'].where, 'folder',
+    'save reads the plain select the host made instead of a Dropdown');
+assert.strictEqual(art.readCoverSetting().sizes['1200'].name, 'art',
+    'and the plain field instead of an Edit');
+
+// A cover group that will not draw is reported in its own place, and the field
+// list above it stands: one group's failure is not the page's.
+delete configSettings.lovesMBzCoverArt;
+
+const realCreate = configDoc.createElement;
+
+configDoc.createElement = (tag) => {
+    if (tag === 'table') throw new Error('the table would not be made');
+    return realCreate(tag);
+};
+
+configInfo.load(configPanel, {});
+configDoc.createElement = realCreate;
+
+assert.ok(configInfo.rows.length > 0, 'the field list draws when the cover group cannot');
+assert.ok(configInfo.rows.some((row) => row.key === 'title'), 'with its fields, not a failure note');
+assert.strictEqual(configInfo.covers.length, 0, 'a failed cover group leaves no rows to save');
+
+const coverNote = rowsHost.children[rowsHost.children.length - 1];
+
+assert.ok(coverNote && coverNote.children[0]
+    && /could not be drawn/.test(coverNote.children[0].textContent),
+    'and says so in the place the cover group would have been');
+
+configInfo.save();
+
+assert.strictEqual(configSettings.lovesMBzCoverArt, undefined,
+    'a failed cover group saves no cover setting');
+
 // --------------------------------------------------------------------------
 // The window
 // --------------------------------------------------------------------------
@@ -450,6 +543,23 @@ assert.match(dialogCode, /art\.applyCoverAsync\(/, 'artwork is written by the en
 assert.match(dialogCode, /preloaded: cover\.preloaded/, 'the preview\'s download is the write\'s download');
 assert.match(dialogCode, /addEventListener\('unload', cleanupCoverTemps\)/,
     'the temp files are deleted with the window');
+
+// The tab runs on the engine's own promises and on the host's own `then`:
+// `window.localPromise` adopts what it is given through MediaMonkey's promise
+// methods, and doing that here raised "promise.then1 is not a function" on the
+// first open (0.9.0-rc2), before a row was drawn.
+assert.doesNotMatch(dialogCode, /window\.localPromise\(art\./,
+    'the tab never hands the engine\'s promise to the host wrapper');
+assert.doesNotMatch(dialogCode, /window\.localPromise\(track\.loadCoverListAsync/,
+    'nor the host\'s cover list');
+assert.match(dialogCode, /art\.fetchIndexAsync\(gate\.release \? releaseId : '', gate\.group\)\.then\(/,
+    'the index is read through its own then');
+assert.match(dialogCode, /art\.downloadAsync\(choice\.url\)\.then\(/, 'and so is the download');
+assert.match(dialogCode, /art\.applyCoverAsync\(plan, choices\)\.then\(/, 'and the write');
+assert.match(dialogCode, /typeof listed\.then !== 'function'/,
+    'a host that hands back no promise leaves the library line empty');
+assert.doesNotMatch(dialogCode, /return downloadPreviewAsync\(token\)/,
+    'the preview is its own work, not a promise handed to the reader of the index');
 
 // The tab never writes the setting: the configuration page is the only place a
 // destination or a default name is stored.

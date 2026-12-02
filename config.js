@@ -322,11 +322,11 @@
 
         node.setAttribute('data-control-class', 'Dropdown');
 
-        if (typeof initializeControl === 'function') initializeControl(node);
+        var control = hostControl(node);
 
-        if (node.controlClass) {
-            node.controlClass.items = options.map(function (option) { return option.text; });
-            node.controlClass.selectedIndex = at;
+        if (control) {
+            control.items = options.map(function (option) { return option.text; });
+            control.selectedIndex = at;
             return node;
         }
 
@@ -368,10 +368,10 @@
 
         node.setAttribute('data-control-class', 'Edit');
 
-        if (typeof initializeControl === 'function') initializeControl(node);
+        var control = hostControl(node);
 
-        if (node.controlClass) {
-            node.controlClass.value = value;
+        if (control) {
+            control.value = value;
             return node;
         }
 
@@ -408,10 +408,10 @@
 
         box.setAttribute('data-control-class', 'Checkbox');
 
-        if (typeof initializeControl === 'function') initializeControl(box);
+        var control = hostControl(box);
 
-        if (box.controlClass) {
-            box.controlClass.checked = !!checked;
+        if (control) {
+            control.checked = !!checked;
             return box;
         }
 
@@ -430,6 +430,26 @@
         var input = box.querySelector ? box.querySelector('input') : null;
 
         return !!(input && input.checked);
+    }
+
+    /**
+     * The host's control for `node`, or null when this window will not make one.
+     *
+     * `initializeControl` throws for a control class the page does not carry —
+     * the Addons dialog has its own set, and it is not the dialog's — and that
+     * must cost one control its skin, never the page its list. 0.9.0-rc2 asked
+     * it for a `Dropdown` here and the page drew nothing but its failure note.
+     */
+    function hostControl(node) {
+        if (!node.controlClass && typeof initializeControl === 'function') {
+            try {
+                initializeControl(node);
+            } catch (e) {
+                // no such control here: the plain one below stands in
+            }
+        }
+
+        return node.controlClass || null;
     }
 
     /** One drawn option: the host's checkbox, its sentence, and the row. */
@@ -458,7 +478,13 @@
 
         if (!doc || typeof doc.createElement !== 'function') return;
 
-        var line = doc.createElement('div');
+        var line = null;
+
+        try {
+            line = doc.createElement('div');
+        } catch (e) {
+            return;
+        }
 
         line.className = 'mbzConfigError';
         line.textContent = message;
@@ -506,8 +532,8 @@
             try {
                 this.draw(doc, host);
             } catch (e) {
-                // A control that will not initialise must not leave a blank
-                // panel, and the rows it managed to draw are not a list to save.
+                // A list that will not draw must not leave a blank panel, and
+                // the rows it managed to draw are not a list to save.
                 this.rows = [];
                 this.toolbar = null;
                 this.releaseLink = null;
@@ -525,6 +551,7 @@
             var list = doc.createElement('div');
             var album = group(doc, phrase('Album fields'));
             var track = group(doc, phrase('Track fields'));
+            var coverHost = doc.createElement('div');
             var self = this;
 
             this.rows = [];
@@ -551,8 +578,18 @@
 
             // Cover art is its own group, after the fields, and it needs
             // nothing from the generated field list: one group per setting, so
-            // a page that lost one still draws the other.
-            this.drawCovers(doc, host);
+            // a page that lost one still draws the other. It draws into its own
+            // container, inside its own try: a cover row that will not draw must
+            // not take the field list with it.
+            host.appendChild(coverHost);
+
+            try {
+                this.drawCovers(doc, coverHost, coverTable(host));
+            } catch (e) {
+                this.covers = [];
+                this.coverStatus = null;
+                drawMessage(coverHost, phrase('The cover art rows could not be drawn. The field list above is unaffected and no cover setting was changed.'));
+            }
 
             if (!fields.length) {
                 drawMessage(list, phrase('This build carries no field list, so there is nothing to configure here. Nothing was changed.'));
@@ -583,14 +620,13 @@
          * file name it is saved under. The name field is inert for a size that
          * does not go to the folder, but keeps its value for when it does.
          */
-        drawCovers: function (doc, host) {
-            var table = coverTable(host);
+        drawCovers: function (doc, host, table) {
             var self = this;
 
             this.covers = [];
             this.coverStatus = null;
 
-            if (!table.length) return;
+            if (!table || !table.length) return;
 
             var setting = readCovers(table);
             var box = group(doc, phrase('Cover art'));
