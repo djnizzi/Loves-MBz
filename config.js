@@ -311,71 +311,50 @@
         ];
     }
 
-    /** The host's Dropdown, or a plain select when the host will not make one. */
+    /**
+     * The page's own dropdown: a plain select, drawn here.
+     *
+     * The host's skinned `Dropdown` is the dialog's control. The Addons panel
+     * is a different window: it either will not make one or will not take its
+     * items, and the failure took the whole cover group down in rc2 and rc3.
+     * A settings page does not need a skinned dropdown, so this page draws its
+     * own and never asks the host for one.
+     */
     function dropdown(doc, options, value) {
         var node = doc.createElement('div');
         var at = 0;
+        var select = doc.createElement('select');
 
         options.forEach(function (option, index) {
             if (option.value === value) at = index;
-        });
 
-        node.setAttribute('data-control-class', 'Dropdown');
-
-        var control = hostControl(node);
-
-        if (control) {
-            control.items = options.map(function (option) { return option.text; });
-            control.selectedIndex = at;
-            return node;
-        }
-
-        var select = doc.createElement('select');
-
-        options.forEach(function (option) {
             var item = doc.createElement('option');
+
             item.value = option.value;
             item.textContent = option.text;
-            item.selected = option.value === value;
             select.appendChild(item);
         });
 
+        select.selectedIndex = at;
+        select.value = options.length ? options[at].value : '';
+
         node.appendChild(select);
+
         return node;
     }
 
     function dropdownValue(node) {
         var options = coverOptions();
-        var at = -1;
+        var select = node && node.querySelector ? node.querySelector('select') : null;
 
-        if (!node) return options[0].value;
-
-        if (node.controlClass) {
-            at = parseInt(node.controlClass.selectedIndex, 10);
-        } else {
-            var select = node.querySelector ? node.querySelector('select') : null;
-            if (select) return select.value || options[0].value;
-        }
-
-        if (!(at >= 0) || at >= options.length) return options[0].value;
-
-        return options[at].value;
+        return (select && select.value) || options[0].value;
     }
 
-    /** The host's Edit, or a plain text input when the host will not make one. */
+    /** The page's own text field, for the same reason as the dropdown. */
     function editField(doc, value) {
         var node = doc.createElement('div');
-
-        node.setAttribute('data-control-class', 'Edit');
-
-        var control = hostControl(node);
-
-        if (control) {
-            control.value = value;
-            return node;
-        }
-
         var input = doc.createElement('input');
+
         input.type = 'text';
         input.value = value;
         node.appendChild(input);
@@ -384,10 +363,7 @@
     }
 
     function editValue(node) {
-        if (!node) return '';
-        if (node.controlClass) return String(node.controlClass.value || '');
-
-        var input = node.querySelector ? node.querySelector('input') : null;
+        var input = node && node.querySelector ? node.querySelector('input') : null;
 
         return input ? String(input.value || '') : '';
     }
@@ -588,7 +564,8 @@
             } catch (e) {
                 this.covers = [];
                 this.coverStatus = null;
-                drawMessage(coverHost, phrase('The cover art rows could not be drawn. The field list above is unaffected and no cover setting was changed.'));
+                drawMessage(coverHost, phrase('The cover art rows could not be drawn. The field list above is unaffected and no cover setting was changed.')
+                    + (e && e.message ? ' (' + e.message + ')' : ''));
             }
 
             if (!fields.length) {
@@ -630,39 +607,56 @@
 
             var setting = readCovers(table);
             var box = group(doc, phrase('Cover art'));
-            var thead = doc.createElement('thead');
-            var head = doc.createElement('tr');
-            var body = doc.createElement('tbody');
-            var tableNode = doc.createElement('table');
+            var head = doc.createElement('div');
+            var rows = doc.createElement('div');
             var note = doc.createElement('div');
             var status = doc.createElement('div');
 
-            ['Size', 'Where it goes', 'File name'].forEach(function (title) {
-                var cell = doc.createElement('th');
+            // Divs, not a table: the Addons panel rendered the rows of a table
+            // as nothing at all, and the group threw on the way (rc2/rc3).
+            head.className = 'mbzConfigCoverHead';
+            head.style.display = 'flex';
+            head.style.gap = '8px';
+            head.style.fontWeight = 'bold';
+            head.style.padding = '2px 0';
+
+            ['Size', 'Where it goes', 'File name'].forEach(function (title, index) {
+                var cell = doc.createElement('span');
+
+                cell.style.flex = index === 2 ? '1 1 auto' : '0 0 190px';
                 cell.textContent = phrase(title);
                 head.appendChild(cell);
             });
 
-            thead.appendChild(head);
-            tableNode.appendChild(thead);
-
             table.forEach(function (size) {
                 var entry = setting.sizes[size.key] || { where: 'off', name: size.defaultName };
-                var row = doc.createElement('tr');
-                var label = doc.createElement('td');
-                var whereCell = doc.createElement('td');
-                var nameCell = doc.createElement('td');
+                var row = doc.createElement('div');
+                var label = doc.createElement('span');
+                var whereCell = doc.createElement('span');
+                var nameCell = doc.createElement('span');
                 var where = dropdown(doc, coverOptions(), entry.where);
                 var name = editField(doc, entry.name);
 
+                row.className = 'mbzConfigCoverRow';
+                row.style.display = 'flex';
+                row.style.gap = '8px';
+                row.style.alignItems = 'center';
+                row.style.padding = '2px 0';
+
+                label.className = 'mbzConfigCoverSize';
+                label.style.flex = '0 0 190px';
                 label.textContent = phrase(size.label);
+
+                whereCell.style.flex = '0 0 190px';
+                nameCell.style.flex = '1 1 auto';
+
                 whereCell.appendChild(where);
                 nameCell.appendChild(name);
 
                 row.appendChild(label);
                 row.appendChild(whereCell);
                 row.appendChild(nameCell);
-                body.appendChild(row);
+                rows.appendChild(row);
 
                 self.covers.push({
                     key: size.key,
@@ -673,8 +667,6 @@
                 });
             });
 
-            tableNode.appendChild(body);
-
             note.className = 'mbzConfigNote';
             note.style.opacity = '0.75';
             note.style.fontStyle = 'italic';
@@ -684,7 +676,8 @@
             status.style.color = '#d9534f';
 
             box.appendChild(note);
-            box.appendChild(tableNode);
+            box.appendChild(head);
+            box.appendChild(rows);
             box.appendChild(status);
             host.appendChild(box);
 

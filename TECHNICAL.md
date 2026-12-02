@@ -405,17 +405,19 @@ heading.
   staging would not narrow that — the page would still run in the host's dialog
   — and it would make Cancel claim to undo work it had already saved.
 
-  A control the Addons panel will not make costs that control its skin, not the
-  page its list. `initializeControl` throws for a control class the panel does
-  not carry — rc2 asked it for a `Dropdown` and an `Edit` there, and the page
-  drew nothing but its failure note — so every host control is asked for through
-  one guarded helper, and a plain checkbox, select or text field stands in when
-  the host will not make one. The Cover art group draws into its own container,
-  so a group that fails names the failure in its own place and leaves the field
-  list above it alone. A list that cannot be read or drawn at all still says so
-  on the panel, and `save` writes only the two toolbar switches before
-  returning, because an empty list is a real answer and must never be produced
-  by a failure. The guards cover all three.
+  The Addons panel is not the dialog, and it carries only some of the host's
+  controls. A control it will not make costs that control its skin, not the page
+  its list: the checkbox is asked for through one guarded helper, with a plain
+  one behind it. The Cover art group asks for nothing skinned at all — its
+  destinations are the page's own selects, its names its own text fields, and
+  its rows are divs rather than a table, because rc2 and rc3 lost the whole
+  group on the host's `Dropdown` and `Edit` and on the table it drew. The group
+  has its own container, so a group that fails names the failure, and what the
+  host refused, in its own place and leaves the field list above it alone. A
+  list that cannot be read or drawn at all still says so on the panel, and
+  `save` writes only the two toolbar switches before returning, because an empty
+  list is a real answer and must never be produced by a failure. The guards
+  cover all of it.
 
 ### The toolbar button
 

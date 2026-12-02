@@ -1078,7 +1078,7 @@ selected files are two entries with their counts, exactly as for an album.
 
 ### Checklist
 
-Built as `0.9.0-rc3` on 2026-12-02; the MediaMonkey checks at the end of this
+Built as `0.9.0-rc4` on 2026-12-02; the MediaMonkey checks at the end of this
 list are still open.
 
 - [x] `mbzArt.js`: index, image choice, size fallback, the setting, the download
@@ -1105,10 +1105,12 @@ list are still open.
       the window closes and when another release is loaded.
 - [x] The configuration page's Cover art group: four sizes, a destination and a
       name each, `data-covers`, and nothing saved when the list fails to draw.
-- [x] The configuration page's controls: each host control asked for in a `try`,
-      a plain checkbox, select or field standing in when the Addons panel will
-      not make it, and the Cover art group in its own container so its failure
-      cannot take the field list with it (rc2 drew only the failure note).
+- [x] The configuration page's controls: the checkbox asked for in a `try` with
+      a plain one behind it, and the Cover art group asking for nothing skinned
+      at all — its selects, text fields and div rows are its own (rc2 and rc3
+      lost the group on the host's `Dropdown`, `Edit` and table) — in its own
+      container, so its failure cannot take the field list with it, and naming
+      what the host refused when it does.
 - [x] The Cover art tab's promises: the archive's result and the track's cover
       list read through their own `then` rather than `window.localPromise` (rc2
       threw *promise.then1 is not a function*), and the preview started rather

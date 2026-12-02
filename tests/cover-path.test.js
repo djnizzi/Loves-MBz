@@ -399,9 +399,12 @@ const configInfo = global.window.configInfo;
 assert.ok(configInfo && typeof configInfo.load === 'function' && typeof configInfo.save === 'function',
     'the page defines window.configInfo with load and save');
 
-const WHERE_BY_INDEX = ['off', 'tag', 'folder'];
-const coverRowValue = (row) => WHERE_BY_INDEX[row.where.controlClass.selectedIndex];
-const coverRowName = (row) => row.name.controlClass.value;
+// The page draws its own dropdowns and text fields, so the rows are read the
+// way a reader would use them.
+const coverRowSelect = (row) => row.where.querySelector('select');
+const coverRowInput = (row) => row.name.querySelector('input');
+const coverRowValue = (row) => (coverRowSelect(row) ? coverRowSelect(row).value : '');
+const coverRowName = (row) => (coverRowInput(row) ? coverRowInput(row).value : '');
 
 configInfo.load(configPanel, {});
 assert.strictEqual(configInfo.covers.length, 4, 'the page draws one row per size the package wrote');
@@ -434,8 +437,8 @@ for (const stored of [
 // survive, and a size the reader turned off is written as off.
 configInfo.load(configPanel, {});
 configInfo.covers.forEach((row) => {
-    row.where.controlClass.selectedIndex = row.key === '1200' ? 2 : 0;
-    row.name.controlClass.value = row.key === '1200' ? 'art' : 'ignored';
+    coverRowSelect(row).value = row.key === '1200' ? 'folder' : 'off';
+    coverRowInput(row).value = row.key === '1200' ? 'art' : 'ignored';
 });
 configInfo.save();
 
@@ -445,40 +448,31 @@ assert.strictEqual(savedCovers.sizes['1200'].name, 'art');
 assert.strictEqual(typeof configSettings.lovesMBzCoverArt, 'string',
     'the setting is JSON text: the host hands an object back as undefined');
 
-// The Addons panel does not make every control the page asks for: a class it
-// does not carry throws inside the host. That must cost the control its skin,
-// not the page its rows — 0.9.0-rc2 drew only the failure note.
+// The Addons panel is not the dialog: it would not make the host's Dropdown or
+// Edit, and asking it for them took the whole cover group down (rc2/rc3). The
+// page draws its own controls and asks the host for nothing it may not carry.
+assert.doesNotMatch(stripComments(configSource), /'Dropdown'|'Edit'/,
+    'the page asks the host for no control the Addons panel may not carry');
+
 delete configSettings.lovesMBzCoverArt;
 
-const realInitialize = global.initializeControl;
-
-global.initializeControl = (node) => {
-    const kind = node.attrs && node.attrs['data-control-class'];
-    if (kind === 'Checkbox') { node.controlClass = { checked: false }; return; }
-    throw new Error('no such control: ' + kind);
-};
-
 configInfo.load(configPanel, {});
-global.initializeControl = realInitialize;
 
-assert.strictEqual(configInfo.covers.length, 4,
-    'the cover rows still draw when the host will not make a Dropdown or an Edit');
+assert.strictEqual(configInfo.covers.length, 4, 'the cover rows draw');
 
 const plainRow = configInfo.covers.find((row) => row.key === '1200');
-const plainWhere = plainRow.where.querySelector('select');
-const plainName = plainRow.name.querySelector('input');
 
-assert.ok(plainWhere && plainName,
-    'a dropdown and a field the panel will not make are plain HTML ones');
+assert.ok(coverRowSelect(plainRow) && coverRowInput(plainRow),
+    'each row has a plain select and a plain text field');
 
-plainWhere.value = 'folder';
-plainName.value = 'art';
+coverRowSelect(plainRow).value = 'folder';
+coverRowInput(plainRow).value = 'art';
 configInfo.save();
 
 assert.strictEqual(art.readCoverSetting().sizes['1200'].where, 'folder',
-    'save reads the plain select the host made instead of a Dropdown');
+    'save reads the select the page drew');
 assert.strictEqual(art.readCoverSetting().sizes['1200'].name, 'art',
-    'and the plain field instead of an Edit');
+    'and the field beside it');
 
 // A cover group that will not draw is reported in its own place, and the field
 // list above it stands: one group's failure is not the page's.
@@ -487,7 +481,7 @@ delete configSettings.lovesMBzCoverArt;
 const realCreate = configDoc.createElement;
 
 configDoc.createElement = (tag) => {
-    if (tag === 'table') throw new Error('the table would not be made');
+    if (tag === 'select') throw new Error('the select would not be made');
     return realCreate(tag);
 };
 
@@ -503,6 +497,8 @@ const coverNote = rowsHost.children[rowsHost.children.length - 1];
 assert.ok(coverNote && coverNote.children[0]
     && /could not be drawn/.test(coverNote.children[0].textContent),
     'and says so in the place the cover group would have been');
+assert.match(coverNote.children[0].textContent, /the select would not be made/,
+    'naming what the host refused, so a report carries the cause');
 
 configInfo.save();
 

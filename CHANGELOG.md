@@ -21,11 +21,13 @@ size goes is yours to decide.
 - **The configuration page survives a panel that will not make its controls.**
   `initializeControl` throws for a control class the Addons dialog does not
   carry, and rc2 asked it for a `Dropdown` and an `Edit` there: the page drew
-  its failure note and no rows at all. Every host control is asked for inside
-  one guarded helper, with a plain checkbox, select or text field standing in
-  when it will not come; the Cover art group draws into its own container, so a
-  cover row that fails says so in its own place and leaves the field list above
-  it standing.
+  its failure note and no rows at all. The checkbox is now asked for through a
+  guarded helper with a plain one behind it, and the Cover art group asks for
+  nothing skinned at all — its destinations are the page's own selects, its
+  names its own text fields, and its rows are divs, not a table (rc3 still lost
+  the group there). The group also has its own container, so one that fails
+  says why, and what the host refused, in its own place and leaves the field
+  list above it standing.
 - **A fourth tab: Cover art.** It draws the cover, names what the library
   already has (*Library: 1 front cover, 600×600, in the tag*), and offers a row
   per size the configuration leaves on: where it goes, the file name it will be
