@@ -29,10 +29,11 @@ size goes is yours to decide.
   says why, and what the host refused, in its own place and leaves the field
   list above it standing.
 - **The Cover art group reads like the rest of the add-on.** Its italic
-  explanation is gone, and its destination and name controls are dressed the
-  way the window's fields are — no fill, the skin's own text colour, one rule
-  under each — because the Addons panel paints a bare `select` as a white box
-  whose text you cannot read.
+  explanation is gone. The destination row asks for the host's skinned
+  `Dropdown`, the control the window uses, because a native select's list is
+  drawn by the browser and cannot be themed; where the Addons panel will not
+  make it, the page's own select stands in, dressed with the skin's text colour
+  and one rule under it. The name is the page's own field, dressed the same way.
 - **A fourth tab: Cover art.** It draws the cover, names what the library
   already has (*Library: 1 front cover, 600×600, in the tag*), and offers a row
   per size the configuration leaves on: where it goes, the file name it will be

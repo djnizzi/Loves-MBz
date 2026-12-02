@@ -1078,7 +1078,7 @@ selected files are two entries with their counts, exactly as for an album.
 
 ### Checklist
 
-Built as `0.9.0-rc5` on 2026-12-02; the MediaMonkey checks at the end of this
+Built as `0.9.0-rc6` on 2026-12-02; the MediaMonkey checks at the end of this
 list are still open.
 
 - [x] `mbzArt.js`: index, image choice, size fallback, the setting, the download
@@ -1110,9 +1110,10 @@ list are still open.
       at all — its selects, text fields and div rows are its own (rc2 and rc3
       lost the group on the host's `Dropdown`, `Edit` and table) — in its own
       container, so its failure cannot take the field list with it, and naming
-      what the host refused when it does. No italic note in the group, and its
-      selects and fields dressed like the window's (the panel paints a bare
-      `select` white).
+      what the host refused when it does. No italic note in the group; the
+      destination asks for the host's skinned `Dropdown` with the page's own
+      select behind it, both dressed like the window's, since the panel paints a
+      bare `select` white and its popup is the browser's.
 - [x] The Cover art tab's promises: the archive's result and the track's cover
       list read through their own `then` rather than `window.localPromise` (rc2
       threw *promise.then1 is not a function*), and the preview started rather

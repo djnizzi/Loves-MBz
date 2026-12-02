@@ -352,15 +352,44 @@
     }
 
     /**
-     * The page's own dropdown: a plain select, drawn here.
+     * The destination dropdown: the host's skinned `Dropdown` where this window
+     * makes one, the page's own select where it will not.
      *
-     * The host's skinned `Dropdown` is the dialog's control. The Addons panel
-     * is a different window: it either will not make one or will not take its
-     * items, and the failure took the whole cover group down in rc2 and rc3.
-     * A settings page does not need a skinned dropdown, so this page draws its
-     * own and never asks the host for one.
+     * The skinned control is what the Tag from MusicBrainz window uses — its
+     * popup is drawn by the skin, while a native select's list is drawn by the
+     * browser and cannot be themed at all. The Addons panel is a different
+     * window, so the control is asked for inside a `try` and the page's own
+     * select stands in when it will not come or will not take its items.
      */
     function dropdown(doc, options, value) {
+        var node = doc.createElement('div');
+        var at = 0;
+        var control = null;
+
+        options.forEach(function (option, index) {
+            if (option.value === value) at = index;
+        });
+
+        node.setAttribute('data-control-class', 'Dropdown');
+
+        control = hostControl(node);
+
+        if (control) {
+            try {
+                control.items = options.map(function (option) { return option.text; });
+                control.selectedIndex = at;
+
+                return node;
+            } catch (e) {
+                // not a dropdown this window can fill: the plain one stands in
+            }
+        }
+
+        return plainDropdown(doc, options, value);
+    }
+
+    /** The page's own dropdown: a plain select, dressed like the window's. */
+    function plainDropdown(doc, options, value) {
         var node = doc.createElement('div');
         var at = 0;
         var select = doc.createElement('select');
@@ -385,9 +414,18 @@
 
     function dropdownValue(node) {
         var options = coverOptions();
+        var control = node && node.controlClass;
         var select = node && node.querySelector ? node.querySelector('select') : null;
 
-        return (select && select.value) || options[0].value;
+        if (select && select.value) return select.value;
+
+        if (control) {
+            var at = parseInt(control.selectedIndex, 10);
+
+            if (at >= 0 && at < options.length) return options[at].value;
+        }
+
+        return options[0].value;
     }
 
     /** The page's own text field, for the same reason as the dropdown. */

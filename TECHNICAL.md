@@ -407,17 +407,18 @@ heading.
 
   The Addons panel is not the dialog, and it carries only some of the host's
   controls. A control it will not make costs that control its skin, not the page
-  its list: the checkbox is asked for through one guarded helper, with a plain
-  one behind it. The Cover art group asks for nothing skinned at all — its
-  destinations are the page's own selects, its names its own text fields, and
-  its rows are divs rather than a table, because rc2 and rc3 lost the whole
-  group on the host's `Dropdown` and `Edit` and on the table it drew. The group
-  has its own container, so a group that fails names the failure, and what the
-  host refused, in its own place and leaves the field list above it alone. Its
-  rows carry the window's look, not the panel's: the page dresses its selects
-  and fields with the skin's own text colour and one rule under each, because
-  the Addons panel paints a bare `select` as a white box with nothing readable
-  in it. A
+  its list: every host control is asked for inside one guarded helper, with a
+  plain one behind it. The destination row therefore asks for the host's
+  `Dropdown`, whose popup the skin draws — a native select's list is the
+  browser's and cannot be themed — and falls back to the page's own select when
+  the panel will not make one or will not take its items. The name is the page's
+  own text field, and the rows are divs rather than a table, because rc2 and rc3
+  lost the whole group on the host's controls and table. The group has its own
+  container, so a group that fails names the failure, and what the host refused,
+  in its own place and leaves the field list above it alone. The plain select
+  and field are dressed with the skin's own text colour and one rule under each,
+  because the panel paints a bare `select` as a white box with nothing readable
+  in it; the skinned control brings its own look. A
   list that cannot be read or drawn at all still says so on the panel, and
   `save` writes only the two toolbar switches before returning, because an empty
   list is a real answer and must never be produced by a failure. The guards

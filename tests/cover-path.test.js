@@ -409,11 +409,18 @@ const configInfo = global.window.configInfo;
 assert.ok(configInfo && typeof configInfo.load === 'function' && typeof configInfo.save === 'function',
     'the page defines window.configInfo with load and save');
 
-// The page draws its own dropdowns and text fields, so the rows are read the
-// way a reader would use them.
+// The destination is the host's skinned Dropdown where the window makes one
+// and the page's own select where it will not, so both shapes are read here.
+const WHERE_BY_INDEX = ['off', 'tag', 'folder'];
 const coverRowSelect = (row) => row.where.querySelector('select');
 const coverRowInput = (row) => row.name.querySelector('input');
-const coverRowValue = (row) => (coverRowSelect(row) ? coverRowSelect(row).value : '');
+const setCoverValue = (row, where) => {
+    if (row.where.controlClass) row.where.controlClass.selectedIndex = WHERE_BY_INDEX.indexOf(where);
+    else coverRowSelect(row).value = where;
+};
+const coverRowValue = (row) => (row.where.controlClass
+    ? WHERE_BY_INDEX[row.where.controlClass.selectedIndex]
+    : (coverRowSelect(row) ? coverRowSelect(row).value : ''));
 const coverRowName = (row) => (coverRowInput(row) ? coverRowInput(row).value : '');
 
 configInfo.load(configPanel, {});
@@ -447,7 +454,7 @@ for (const stored of [
 // survive, and a size the reader turned off is written as off.
 configInfo.load(configPanel, {});
 configInfo.covers.forEach((row) => {
-    coverRowSelect(row).value = row.key === '1200' ? 'folder' : 'off';
+    setCoverValue(row, row.key === '1200' ? 'folder' : 'off');
     coverRowInput(row).value = row.key === '1200' ? 'art' : 'ignored';
 });
 configInfo.save();
@@ -458,22 +465,37 @@ assert.strictEqual(savedCovers.sizes['1200'].name, 'art');
 assert.strictEqual(typeof configSettings.lovesMBzCoverArt, 'string',
     'the setting is JSON text: the host hands an object back as undefined');
 
-// The Addons panel is not the dialog: it would not make the host's Dropdown or
-// Edit, and asking it for them took the whole cover group down (rc2/rc3). The
-// page draws its own controls and asks the host for nothing it may not carry.
-assert.doesNotMatch(stripComments(configSource), /'Dropdown'|'Edit'/,
-    'the page asks the host for no control the Addons panel may not carry');
+// The destination asks for the host's skinned dropdown — its popup is the one
+// the skin draws, a native select's list is the browser's — with the page's own
+// select behind it for a window that will not make one.
+assert.match(configSource, /setAttribute\('data-control-class', 'Dropdown'\)/,
+    'the destination asks for the host\'s skinned dropdown, as the window does');
+assert.match(configSource, /return plainDropdown\(doc, options, value\)/,
+    'and falls back to the page\'s own select');
 
 delete configSettings.lovesMBzCoverArt;
 
 configInfo.load(configPanel, {});
 
 assert.strictEqual(configInfo.covers.length, 4, 'the cover rows draw');
+assert.ok(configInfo.covers.every((row) => row.where.controlClass), 'on the host\'s dropdown');
+
+// A window that will not make it still gets a usable destination.
+const realInitialize = global.initializeControl;
+
+global.initializeControl = (node) => {
+    const kind = node.attrs && node.attrs['data-control-class'];
+    if (kind === 'Dropdown') throw new Error('no such control: ' + kind);
+    node.controlClass = { checked: false };
+};
+
+configInfo.load(configPanel, {});
+global.initializeControl = realInitialize;
 
 const plainRow = configInfo.covers.find((row) => row.key === '1200');
 
 assert.ok(coverRowSelect(plainRow) && coverRowInput(plainRow),
-    'each row has a plain select and a plain text field');
+    'the page\'s own select and field stand in for a window that refuses them');
 
 coverRowSelect(plainRow).value = 'folder';
 coverRowInput(plainRow).value = 'art';
@@ -491,7 +513,7 @@ delete configSettings.lovesMBzCoverArt;
 const realCreate = configDoc.createElement;
 
 configDoc.createElement = (tag) => {
-    if (tag === 'select') throw new Error('the select would not be made');
+    if (tag === 'span') throw new Error('the row would not be made');
     return realCreate(tag);
 };
 
@@ -507,7 +529,7 @@ const coverNote = rowsHost.children[rowsHost.children.length - 1];
 assert.ok(coverNote && coverNote.children[0]
     && /could not be drawn/.test(coverNote.children[0].textContent),
     'and says so in the place the cover group would have been');
-assert.match(coverNote.children[0].textContent, /the select would not be made/,
+assert.match(coverNote.children[0].textContent, /the row would not be made/,
     'naming what the host refused, so a report carries the cause');
 
 configInfo.save();
