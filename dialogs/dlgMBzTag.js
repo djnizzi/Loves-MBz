@@ -25,10 +25,10 @@ localRequirejs('mbzMbgid');
  * carries its channel separately, so a test build names it there.
  */
 var ADDON_VERSION = '0.9.0';
-var BUILD_CHANNEL = 'rc11';   // '' for a release build
+var BUILD_CHANNEL = 'rc12';   // '' for a release build
 
 /* Filled in by tools/build-mmip.js; empty when the dialog runs from source. */
-var BUILD_TIME = '2026-12-02 13:21';
+var BUILD_TIME = '2026-12-02 17:43';
 
 /* Restored whenever a release finally loads, so an error note does not linger. */
 var DEFAULT_NOTE = _('Nothing is written until Apply. Closing the window writes nothing.');
@@ -2368,49 +2368,150 @@ function init(params) {
         return !!(input && input.checked);
     }
 
-    /** The host's Dropdown, or a plain select, for the folders offered. */
-    function coverFolderDropdown(doc, folders) {
+    /** The picker's short line: the folder's own name, not the whole path. */
+    function coverFolderLabel(path) {
+        var parts = String(path || '').split(/[\\/]/);
+
+        return parts[parts.length - 1] || String(path || '');
+    }
+
+    /**
+     * The folder picker, drawn by the page.
+     *
+     * The host's `Dropdown` control came out in this window as a bare white
+     * box under the row, and a native select is the browser's to paint — white
+     * panel, blue row, nothing a stylesheet can reach. So this is the settings
+     * page's own dropdown (0.9.0-rc6), repeated here: the folder's name with a
+     * chevron, and the folder paths under it in the skin's colours. The chosen
+     * path lives on the node, which is what the write reads.
+     */
+    function coverFolderDropdown(doc, folders, chosen) {
         var node = makeNode('div', 'mbzCoverFolderPick', 'coverFolderPick');
+        var button = makeNode('div', 'mbzCoverFolderValue');
+        var chevron = doc.createElement('span');
+        var list = doc.createElement('div');
+        var current = 0;
+        var open = false;
 
-        node.setAttribute('data-control-class', 'Dropdown');
-
-        var control = mbzTagControl(node);
-
-        if (control && control.items) {
-            control.items = folders.map(function (folder) { return folder.path; });
-            control.selectedIndex = 0;
-            return node;
-        }
-
-        var select = doc.createElement('select');
-
-        folders.forEach(function (folder) {
-            var option = doc.createElement('option');
-            option.value = folder.path;
-            option.textContent = folder.path;
-            select.appendChild(option);
+        folders.forEach(function (folder, index) {
+            if (folder.path === chosen) current = index;
         });
 
-        node.appendChild(select);
+        node.style.flex = '0 0 auto';
+        node.mbzValue = folders[current].path;
+
+        button.style.cursor = 'pointer';
+        button.style.padding = '1px 2px';
+        button.style.borderBottom = '1px solid rgba(128, 128, 128, 0.55)';
+        button.style.whiteSpace = 'nowrap';
+        button.style.overflow = 'hidden';
+        button.style.textOverflow = 'ellipsis';
+        button.textContent = coverFolderLabel(folders[current].path);
+        button.title = folders[current].path;
+
+        chevron.textContent = '\u25be';
+        chevron.style.float = 'right';
+        chevron.style.marginLeft = '6px';
+        chevron.style.opacity = '0.8';
+        button.appendChild(chevron);
+
+        list.className = 'mbzCoverFolderList';
+        list.style.display = 'none';
+        list.style.position = 'fixed';
+        list.style.zIndex = '1000';
+        list.style.padding = '2px 0';
+        list.style.background = 'var(--backgroundColor, #3c3c3c)';
+        list.style.border = '1px solid rgba(128, 128, 128, 0.6)';
+        list.style.borderRadius = '3px';
+        list.style.boxShadow = '0 6px 16px rgba(0, 0, 0, 0.45)';
+
+        folders.forEach(function (folder, index) {
+            var item = doc.createElement('div');
+
+            item.textContent = folder.path;
+            item.title = folder.path;
+            item.style.padding = '3px 10px';
+            item.style.cursor = 'pointer';
+            item.style.whiteSpace = 'nowrap';
+            item.style.overflow = 'hidden';
+            item.style.textOverflow = 'ellipsis';
+            if (index === current) item.style.background = 'rgba(128, 128, 128, 0.28)';
+
+            window.localListen(item, 'click', function (event) {
+                if (event && event.stopPropagation) event.stopPropagation();
+
+                current = index;
+                node.mbzValue = folder.path;
+                button.textContent = coverFolderLabel(folder.path);
+                button.title = folder.path;
+                button.appendChild(chevron);
+                close();
+
+                if (typeof node.mbzOnPick === 'function') node.mbzOnPick(folder.path);
+            });
+
+            list.appendChild(item);
+        });
+
+        function place() {
+            if (typeof button.getBoundingClientRect !== 'function') return;
+
+            var rect = button.getBoundingClientRect() || {};
+            var width = Math.max(rect.width || 0, 260);
+            var right = typeof rect.right === 'number' ? rect.right : (rect.left || 0) + width;
+
+            list.style.width = width + 'px';
+            list.style.left = Math.max(4, right - width) + 'px';
+            list.style.top = ((rect.bottom || 0) + 2) + 'px';
+        }
+
+        function close() {
+            if (!open) return;
+
+            open = false;
+            list.style.display = 'none';
+            if (doc.removeEventListener) doc.removeEventListener('click', outside, true);
+            if (doc.removeEventListener) doc.removeEventListener('keydown', escape, true);
+        }
+
+        function outside() {
+            close();
+        }
+
+        function escape(event) {
+            if (event && event.key === 'Escape') close();
+        }
+
+        window.localListen(button, 'click', function (event) {
+            if (event && event.stopPropagation) event.stopPropagation();
+
+            if (open) {
+                close();
+                return;
+            }
+
+            place();
+            open = true;
+            list.style.display = 'block';
+            if (doc.addEventListener) doc.addEventListener('click', outside, true);
+            if (doc.addEventListener) doc.addEventListener('keydown', escape, true);
+        });
+
+        node.appendChild(button);
+        node.appendChild(list);
 
         return node;
     }
 
+    /** The path the picker shows, or the proposed one when it shows no choice. */
     function coverFolderValue() {
         if (cover.folders.length < 2) return cover.folder;
 
         var node = UI.coverFolderPick;
-        if (!node) return cover.folder;
 
-        if (node.controlClass) {
-            var at = parseInt(node.controlClass.selectedIndex, 10);
-            if (at >= 0 && at < cover.folders.length) return cover.folders[at].path;
-            return cover.folder;
-        }
+        if (node && node.mbzValue) return node.mbzValue;
 
-        var select = node.querySelector ? node.querySelector('select') : null;
-
-        return select && select.value ? select.value : cover.folder;
+        return cover.folder;
     }
 
     function coverTrackList() {
@@ -2453,6 +2554,17 @@ function init(params) {
         var body = makeNode('tbody', '', 'coverRows');
         var folderRow = makeNode('div', 'flex row mbzCoverFolderRow mbzHidden', 'coverFolderRow');
         var folderLine = makeNode('div', 'mbzNote mbzCoverFolderLine', 'coverFolderLine');
+
+        // The line takes what the row has and the picker keeps its own box at
+        // the row's right edge: a long path is shortened with an ellipsis, and
+        // the picker never wraps under it.
+        folderRow.style.alignItems = 'center';
+        folderRow.style.gap = '8px';
+        folderLine.style.flex = '1 1 auto';
+        folderLine.style.minWidth = '0';
+        folderLine.style.overflow = 'hidden';
+        folderLine.style.whiteSpace = 'nowrap';
+        folderLine.style.textOverflow = 'ellipsis';
         var nameNote = makeNode('div', 'mbzNote mbzCoverNameNote', 'coverNameNote',
             _('These names apply to this window; set them for every album in Tools \u2192 Addons \u2192 Loves MBz \u2192 Configure.'));
         var replaceRow = makeNode('div', 'flex row mbzCoverReplace mbzHidden', 'coverReplaceRow');
@@ -2516,10 +2628,6 @@ function init(params) {
         window.localListen(replaceBox, 'click', function () {
             cover.replace = coverChecked(replaceBox);
         });
-        if (folderRow) window.localListen(UI.coverFolderPick || folderRow, 'change', function () {
-            cover.folder = coverFolderValue();
-        });
-
         return panel;
     }
 
@@ -2621,6 +2729,22 @@ function init(params) {
         });
     }
 
+    /** The folder line: the chosen folder, and how many tracks sit in it. */
+    function drawCoverFolderLine() {
+        if (!UI.coverFolderLine) return;
+
+        var chosen = cover.folder;
+        var count = 0;
+
+        cover.folders.forEach(function (folder) {
+            if (folder.path === chosen) count = folder.count;
+        });
+
+        UI.coverFolderLine.textContent = sprintf(_('%s \u2014 %s of %s'),
+            chosen || _('no folder'), count, countLabel(cover.folderTotal, _('track'), _('tracks')));
+        UI.coverFolderLine.title = chosen || '';
+    }
+
     /**
      * Draws whatever state the tab is in. It always says something: no art
      * reported, art with no front, an unreachable archive, or every size off.
@@ -2683,22 +2807,18 @@ function init(params) {
         show(UI.coverFolderRow, toFolder);
 
         if (toFolder && UI.coverFolderLine) {
-            var proposal = { folder: cover.folder, count: 0, total: cover.folderTotal, folders: cover.folders };
-            var chosen = cover.folder;
-
-            cover.folders.forEach(function (folder) {
-                if (folder.path === chosen) proposal.count = folder.count;
-            });
-
-            UI.coverFolderLine.textContent = sprintf(_('%s \u2014 %s of %s'),
-                chosen || _('no folder'), proposal.count, countLabel(proposal.total, _('track'), _('tracks')));
+            drawCoverFolderLine();
 
             var pickHost = UI.coverFolderRow;
 
             if (UI.coverFolderPick) removeNode(UI.coverFolderPick);
 
             if (cover.folders.length > 1) {
-                UI.coverFolderPick = coverFolderDropdown(document, cover.folders);
+                UI.coverFolderPick = coverFolderDropdown(document, cover.folders, cover.folder);
+                UI.coverFolderPick.mbzOnPick = function (path) {
+                    cover.folder = path;
+                    drawCoverFolderLine();
+                };
                 pickHost.appendChild(UI.coverFolderPick);
             } else {
                 UI.coverFolderPick = null;

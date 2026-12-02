@@ -11,6 +11,15 @@ release has artwork; the images themselves come from a second host, with its own
 URLs, its own failures and its own storage model in MediaMonkey — and where each
 size goes is yours to decide.
 
+- **The folder picker is the window's own dropdown.** With more than one
+  folder in the selection the cover tab asked the host for its `Dropdown`
+  control, and MediaMonkey painted a bare white box under the row — no folder
+  in it, no skin, and a gap where the picker should sit. It is the
+  configuration page's own dropdown now: the folder's name with a chevron, and
+  the folder paths under it in the skin's colours, opening under the value line
+  and closing on a pick, outside click or Escape. The folder line before it is
+  cut to the row with an ellipsis, so a long path cannot push the picker out of
+  shape, and a pick redraws the line with that folder's own count.
 - **The Cover art tab opens.** Its first read threw *promise.then1 is not a
   function*: the tab handed the archive's own promise — an `async` result — and
   the first selected track's cover list to `window.localPromise`, which adopts

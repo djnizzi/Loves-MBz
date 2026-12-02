@@ -1086,7 +1086,7 @@ selected files are two entries with their counts, exactly as for an album.
 
 ### Checklist
 
-Built as `0.9.0-rc11` on 2026-12-02; the MediaMonkey checks at the end of this
+Built as `0.9.0-rc12` on 2026-12-02; the MediaMonkey checks at the end of this
 list are still open.
 
 - [x] `mbzArt.js`: index, image choice, size fallback, the setting, the download
@@ -1109,6 +1109,11 @@ list are still open.
 - [x] The folder line: proposed from the selection with its count, the other
       folders offered beside it, and a single-folder album naming its folder
       without a control.
+- [x] The folder picker is the window's own dropdown — the folder's name with a
+      chevron and the paths under it in the skin's colours (rc11 drew the host's
+      `Dropdown` as a bare white box under the row, and a native select's list
+      is the browser's) — and the folder line before it is cut to the row with
+      an ellipsis, so a long path cannot push the picker out of shape.
 - [x] The per-size name fields in the tab and on the configuration page, the
       validation where the name is typed, the collision sentence in both
       places, and the note that a name typed in the tab is not remembered.

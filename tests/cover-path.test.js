@@ -560,6 +560,20 @@ assert.match(dialogCode, /where === 'both'\) return _\('Into the tag and the alb
     'the tab names the both destination');
 assert.match(dialogCode, /choice\.where === 'folder' \|\| choice\.where === 'both'/,
     'and shows the folder line for it');
+
+// The folder picker is the window's own dropdown too: the host's `Dropdown`
+// came out in the cover tab as a bare white box under the row, and a native
+// select's list belongs to the browser. The chosen path lives on the node,
+// which is what the write reads.
+assert.doesNotMatch(stripComments(dialogCode), /createElement\('select'\)/,
+    'the window draws no native select');
+assert.doesNotMatch(stripComments(dialogCode), /data-control-class', 'Dropdown'/,
+    'and asks the host for no dropdown');
+assert.match(dialogCode, /node\.mbzValue = folders\[current\]\.path/,
+    'the picker keeps the chosen folder on the node');
+assert.match(dialogCode, /function coverFolderValue\(\)[\s\S]{0,220}?node\.mbzValue/,
+    'and the write reads it back from there');
+assert.match(dialogCode, /mbzOnPick/, 'a pick redraws the folder line it changed');
 assert.match(configSource, /var COVER_WHERE = \['off', 'tag', 'folder', 'both'\]/,
     'the configuration page accepts a size that goes to both places');
 assert.match(configSource, /value: 'both', text: phrase\('Into the tag and the album folder'\)/,
