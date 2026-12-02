@@ -73,6 +73,10 @@ assert.strictEqual(typeof mbzFetch.enqueueAsync, 'function', 'the queue must be 
 assert.strictEqual(typeof mbzFetch.awaitSlotAsync, 'function', 'the spacing must be exported');
 assert.match(mbzFetch.userAgent, /LovesMBz/, 'the User-Agent must be exported');
 assert.match(artCode, /fetch\.enqueueAsync\(/, 'the archive request must join the queue');
+assert.match(artCode, /saveToFileFolder\(path, result\.name, true\)/,
+    'the folder write takes a track path: the host reads the folder from it');
+assert.doesNotMatch(artCode, /saveToFileFolder\(folder,/,
+    'a folder there would be saved in that folder\'s parent (0.9.0-rc6)');
 assert.match(artCode, /fetch\.awaitSlotAsync\(/, 'the archive request must take a slot');
 
 /* -------------------------------------------------------------------------- *
@@ -612,7 +616,13 @@ function fakeCover(storage) {
         moved: false,
         move2TagAsync: async function () { this.moved = true; this.coverStorage = 0; },
         savedTo: '',
-        saveToFileFolder: async function (folder, name) { this.savedTo = folder + '\\' + name; }
+        savedFrom: '',
+        // The host takes a track path and saves beside it, returning the file.
+        saveToFileFolder: async function (trackPath, name) {
+            this.savedFrom = trackPath;
+            this.savedTo = String(trackPath).replace(/[\\/][^\\/]*$/, '\\' + name);
+            return this.savedTo;
+        }
     };
 }
 
@@ -783,6 +793,31 @@ const artIndex = art.parseIndex({ images: [{
     assert.strictEqual(folderRun.choices[1].refused, 'name-taken',
         'the second size with the same file name is refused, not overwritten');
     assert.strictEqual(folderRun.choices[1].written, 0);
+
+    // The file lands in the album folder, not its parent: the host is given a
+    // track path and takes the folder from it (`saveToFileFolder` given a folder
+    // saves one level up — 0.9.0-rc6).
+    assert.strictEqual(folderTracks[0].added[0].savedFrom, 'C:\\Music\\A\\05.mp3',
+        'the save is anchored on a track in the chosen folder');
+    assert.strictEqual(folderTracks[0].added[0].savedTo, 'C:\\Music\\A\\cover.jpg',
+        'and the file is written beside that track');
+    assert.strictEqual(folderTracks[1].added[0].source, 'C:\\Music\\A\\cover.jpg',
+        'the second track points at the one file');
+
+    // A chosen folder that is not the first track's: the save is anchored on a
+    // track that sits in it, so that is the folder the host writes into.
+    const spread = [fakeTrack('C:\\Music\\A\\10.mp3'), fakeTrack('C:\\Music\\B\\11.mp3')];
+    const spreadRun = await art.applyCoverAsync(
+        { index: artIndex, tracks: spread, folder: 'C:\\Music\\B' },
+        [{ size: '500', where: 'folder', name: 'front.jpg' }]
+    );
+
+    assert.strictEqual(spreadRun.choices[0].written, 2, 'both tracks are written');
+    assert.strictEqual(spread[1].added[0].savedFrom, 'C:\\Music\\B\\11.mp3',
+        'from the track in the chosen folder');
+    assert.strictEqual(spread[1].added[0].savedTo, 'C:\\Music\\B\\front.jpg');
+    assert.strictEqual(spread[0].added[0].source, 'C:\\Music\\B\\front.jpg',
+        'and the track in the other folder points at that file');
 
     // A folder size with no folder is refused, never written to a guessed path.
     const noFolder = await art.applyCoverAsync(

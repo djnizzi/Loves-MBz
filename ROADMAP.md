@@ -959,11 +959,13 @@ result line; neither runs the other's work.
    (`utils.canFileStoreImages(path)` is false — WAV, some APE) is reported as
    skipped for that destination; it is never quietly written somewhere else.
 3. **Into the folder:** the cover is placed with
-   `cover.saveToFileFolder(folder, name, true)` — the folder the tab proposed
-   (or the one picked there) and that size's own name. `checkExistence` keeps an
-   existing file, and every selected track gets the cover row pointing at it, so
-   a track in another folder references that one file instead of growing a
-   second copy. Two folder sizes that resolve to the same file name: the first
+   `cover.saveToFileFolder(trackPath, name, true)` — the host reads the folder
+   from the track's path, so the save is anchored on a track that sits in the
+   folder the tab proposed (or the one picked there), and given a folder it
+   writes in that folder's parent (0.9.0-rc6). The file carries that size's own
+   name, `checkExistence` keeps an existing file, and every selected track gets
+   the cover row pointing at it, so a track in another folder references that
+   one file instead of growing a second copy. Two folder sizes that resolve to the same file name: the first
    is written, the second is refused and both are named.
 4. **Nothing is replaced by default.** A track whose cover list already holds a
    front cover is skipped and counted unless the replace tick is set — the same

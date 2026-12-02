@@ -739,8 +739,10 @@ path. `mbzFetch.js` supplies the queue (`enqueueAsync`), the spacing
   `User-Agent`), so no image bytes pass through the dialog's JavaScript. Into
   the tag: `track.addCoverAsync(file)`, then `move2TagAsync()` when the host's
   global image location put it in the folder, then `commitAsync()`. Into the
-  folder: `saveToFileFolder(folder, name, true)`, with the other selected tracks
-  pointing at that one file. `canFileStoreImages` false (WAV, some APE) is
+  folder: `saveToFileFolder(trackPath, name, true)` — the host takes the folder
+  from the track's path, so the file is saved from a track that sits in the
+  chosen folder (a folder passed there lands in that folder's parent, which is
+  what rc6 did), and the other selected tracks point at that one file. `canFileStoreImages` false (WAV, some APE) is
   reported as skipped and never written somewhere else. A track with a front
   cover is kept unless `plan.replace`. Two folder sizes that resolve to one file
   name write the first and refuse the second, by name. Failures are collected

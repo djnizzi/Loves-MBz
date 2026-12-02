@@ -726,7 +726,11 @@
 
         var last = text.charAt(text.length - 1);
 
-        return (last === '/' || last === '\\') ? text + name : text + '/' + name;
+        if (last === '/' || last === '\\') return text + name;
+
+        // Windows paths carry backslashes; the reference the other tracks get
+        // has to be a path MediaMonkey can open.
+        return text + (text.indexOf('\\') !== -1 ? '\\' : '/') + name;
     }
 
     function canStoreImages(path) {
@@ -835,8 +839,31 @@
                     usedNames[result.name] = sizeKey;
                 }
 
-                for (var t = 0; t < tracks.length; t++) {
-                    var track = tracks[t];
+                // `saveToFileFolder` takes a *track path* and saves beside it;
+                // given a folder it saves in that folder's parent (0.9.0-rc6).
+                // So the file is saved from a track that sits in the chosen
+                // folder, and that track goes first: the others point at the
+                // file it writes.
+                var order = [];
+                var savedPath = '';
+
+                for (var o = 0; o < tracks.length; o++) order.push(o);
+
+                if (where === 'folder') {
+                    var anchor = -1;
+
+                    for (var a = 0; a < tracks.length; a++) {
+                        if (folderOf((tracks[a] && tracks[a].path) || '') === folder) { anchor = a; break; }
+                    }
+
+                    if (anchor > 0) {
+                        order.splice(anchor, 1);
+                        order.unshift(anchor);
+                    }
+                }
+
+                for (var step = 0; step < order.length; step++) {
+                    var track = tracks[order[step]];
                     var path = (track && track.path) || '';
                     var list = await coversOfAsync(track);
 
@@ -860,21 +887,23 @@
                             }
                         } else if (typeof track.addCoverAsync !== 'function') {
                             throw makeError(_('This track cannot take a cover.'), 'no-cover');
+                        } else if (!savedPath) {
+                            // The first track saves the file, from its own path:
+                            // the host takes the folder from the path, and a
+                            // folder here lands in that folder's parent.
+                            var folderCover = await track.addCoverAsync(downloaded.file);
+                            var wrote = (folderCover && typeof folderCover.saveToFileFolder === 'function')
+                                ? await folderCover.saveToFileFolder(path, result.name, true)
+                                : null;
+
+                            savedPath = (typeof wrote === 'string' && wrote)
+                                ? wrote
+                                : joinPath(folder, result.name);
                         } else {
-                            var saved = joinPath(folder, result.name);
-
-                            // The first track saves the file; the rest point at
-                            // it, so a track in another folder references that
-                            // one file instead of growing a second copy.
-                            if (t === 0 || result.written === 0) {
-                                var folderCover = await track.addCoverAsync(downloaded.file);
-
-                                if (folderCover && typeof folderCover.saveToFileFolder === 'function') {
-                                    await folderCover.saveToFileFolder(folder, result.name, true);
-                                }
-                            } else {
-                                await track.addCoverAsync(saved);
-                            }
+                            // The rest point at that one file, so a track in
+                            // another folder references it instead of growing a
+                            // second copy.
+                            await track.addCoverAsync(savedPath);
                         }
 
                         if (typeof track.commitAsync === 'function') await track.commitAsync();

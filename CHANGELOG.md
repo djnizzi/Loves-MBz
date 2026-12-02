@@ -34,6 +34,11 @@ size goes is yours to decide.
   — because the Addons panel does not carry the host's `Dropdown`, and a native
   select's list is drawn by the browser (white panel, blue row) and cannot be
   themed. The name is the page's own field, dressed with the same rule under it.
+- **The folder write lands in the album folder.** `saveToFileFolder` takes a
+  track path and saves beside it; rc6 handed it the folder, so MediaMonkey saved
+  one level up. The file is now saved from a track that sits in the chosen
+  folder — the other selected tracks point at that one file — and the path they
+  get uses the separator the folder does.
 - **A fourth tab: Cover art.** It draws the cover, names what the library
   already has (*Library: 1 front cover, 600×600, in the tag*), and offers a row
   per size the configuration leaves on: where it goes, the file name it will be
