@@ -980,8 +980,10 @@ result line; neither runs the other's work.
    front cover is skipped and counted unless the replace tick is set — the same
    rule as the field table's "already matches" rows. A file of that name already
    in the album folder is kept too — the host writes `folder_2.jpg` beside it —
-   unless the tab's own overwrite tick is set, which passes `checkExistence`
-   false; that tick, like the replace tick, is never stored.
+   unless the tab's own overwrite tick is set, which deletes the file of that
+   name before the save (`checkExistence` false alone still wrote
+   `folder_2.jpg` — rc13) and refuses the size when the file will not go; that
+   tick, like the replace tick, is never stored.
 5. **Per track, per size, failures kept apart**, like `applySelectionAsync`: one
    unreadable file is reported and the rest still commit. The status line is one
    sentence per destination:
@@ -1092,7 +1094,7 @@ selected files are two entries with their counts, exactly as for an album.
 
 ### Checklist
 
-Built as `0.9.0-rc13` on 2026-12-02; the MediaMonkey checks at the end of this
+Built as `0.9.0-rc14` on 2026-12-02; the MediaMonkey checks at the end of this
 list are still open.
 
 - [x] `mbzArt.js`: index, image choice, size fallback, the setting, the download
@@ -1110,9 +1112,10 @@ list are still open.
 - [x] A tick is the user's answer: a redraw after the preview lands reads the
       rows on screen first, so an unticked size stays unwritten.
 - [x] **Replace a file of that name already in the album folder**: off by
-      default, never stored, and `checkExistence` false when set, so the name
-      set for the size replaces `folder.jpg` instead of landing as
-      `folder_2.jpg`.
+      default, never stored, and the file of that name is deleted before the
+      save — `checkExistence` false alone still wrote `folder_2.jpg` — so the
+      name set for the size replaces `folder.jpg` instead of landing beside it,
+      and a file that will not go is refused before anything is written.
 - [x] The cover tab sits third, before **Tags vs. Library**, on the host's strip
       and on the drawn bar, and the panels follow the same order so an
       installed page and a fresh one hand over the same four.

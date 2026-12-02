@@ -652,6 +652,68 @@
         throw lastError || makeError(_('The Cover Art Archive has no artwork for this release.'), 'no-art');
     }
 
+    function hostFilesystem() {
+        try {
+            if (typeof app !== 'undefined' && app.filesystem) return app.filesystem;
+        } catch (e) {
+            // no host in this context
+        }
+
+        return (typeof window !== 'undefined' && window.filesystem) || null;
+    }
+
+    /**
+     * Removes the file a write is about to replace.
+     *
+     * `saveToFileFolder`'s third argument is documented nowhere, and on the
+     * host false still wrote `folder_2.jpg` beside an existing `folder.jpg`
+     * (0.9.0-rc13). So the file of that name is deleted first and the save
+     * finds the name free: the tick means replaced, not renamed.
+     *
+     * @returns {Promise<{existed: boolean, removed: boolean}>} whether a file
+     *          of that name was there, and whether it is gone now
+     */
+    async function removeFileAsync(path) {
+        var fs = hostFilesystem();
+        var answer = { existed: false, removed: false };
+
+        if (!fs || !path) return answer;
+
+        if (typeof fs.fileExistsAsync === 'function') {
+            try {
+                answer.existed = (await fs.fileExistsAsync(path)) === true;
+            } catch (e) {
+                answer.existed = false;
+            }
+
+            if (!answer.existed) return answer;
+        }
+
+        try {
+            if (typeof fs.deleteFileAsync === 'function') {
+                await fs.deleteFileAsync(path);
+            } else if (typeof fs.deleteFile === 'function') {
+                fs.deleteFile(path);
+            } else {
+                return answer;
+            }
+
+            answer.removed = true;
+        } catch (e) {
+            answer.removed = false;
+        }
+
+        return answer;
+    }
+
+    /** The last part of a path: the file's own name. */
+    function nameOf(path) {
+        var text = String(path === undefined || path === null ? '' : path);
+        var at = Math.max(text.lastIndexOf('/'), text.lastIndexOf('\\'));
+
+        return at < 0 ? text : text.slice(at + 1);
+    }
+
     function folderOf(path) {
         var text = String(path === undefined || path === null ? '' : path);
         if (!text) return '';
@@ -846,6 +908,7 @@
                 overwrite: wantsFile && overwrite,
                 name: '',
                 file: '',
+                replaced: false,
                 written: 0,
                 kept: 0,
                 skipped: 0,
@@ -885,6 +948,19 @@
                     }
 
                     usedNames[result.name] = sizeKey;
+
+                    // The host's own `checkExistence` does not replace, so the
+                    // file of that name goes before the save. A file that will
+                    // not go is refused here, before any track is written.
+                    if (overwrite) {
+                        var cleared = await removeFileAsync(joinPath(folder, result.name));
+
+                        if (cleared.existed && !cleared.removed) {
+                            throw makeError(_('The file of that name in the album folder could not be replaced, so nothing was written. Close whatever is using it, or clear the replace tick to write beside it instead.'), 'file-locked');
+                        }
+
+                        result.replaced = cleared.existed && cleared.removed;
+                    }
                 }
 
                 // `saveToFileFolder` takes a *track path* and saves beside it;
@@ -959,6 +1035,13 @@
                                 savedPath = (typeof wrote === 'string' && wrote)
                                     ? wrote
                                     : joinPath(folder, result.name);
+
+                                // The host names what it saved. Saying the name
+                                // it was asked for when it wrote another one is
+                                // how a `folder_2.jpg` went unreported.
+                                var landed = nameOf(savedPath);
+
+                                if (landed) result.name = landed;
 
                                 // The cover just added holds the temp file's own
                                 // bytes and was added only so the host had

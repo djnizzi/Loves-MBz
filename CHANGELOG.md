@@ -24,10 +24,14 @@ size goes is yours to decide.
   the rows that are on screen before it replaces them, and a click records the
   tick on the choice itself.
 - **A file already in the folder can be replaced.** MediaMonkey keeps it and
-  writes the new one as `folder_2.jpg`. The cover tab now has **Replace a file of
-  that name already in the album folder**, off by default and never stored, which
-  passes `checkExistence` false so the name set for the size is the file that
-  ends up there; the status line says when a file was replaced.
+  writes the new one as `folder_2.jpg`, and its `checkExistence` argument does
+  not change that: false landed as `folder_2.jpg` too (rc13). The cover tab's
+  **Replace a file of that name already in the album folder**, off by default and
+  never stored, now deletes the file of that name before the save, so the name
+  set for the size is the file that ends up there. A file that will not go — open
+  in another program — is refused before any track is written instead of being
+  reported as replaced, and the status line names the file the host actually
+  wrote, not the one it was asked for.
 - **The folder picker is the window's own dropdown.** With more than one
   folder in the selection the cover tab asked the host for its `Dropdown`
   control, and MediaMonkey painted a bare white box under the row — no folder

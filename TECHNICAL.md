@@ -746,8 +746,13 @@ path. `mbzFetch.js` supplies the queue (`enqueueAsync`), the spacing
   in the chosen folder (a folder passed there lands in that folder's parent,
   which is what rc6 did), and the other selected tracks point at that one file.
   `checkExistence` true keeps a file of that name and writes this one as
-  `folder_2.jpg`; the cover tab's **Replace a file of that name already in the
-  album folder** tick passes false instead. The `Cover` added for the save holds
+  `folder_2.jpg`, and passing false did not replace it on the host either (rc13).
+  So the cover tab's **Replace a file of that name already in the album folder**
+  tick deletes that folder's own file first (`app.filesystem.fileExistsAsync`,
+  `deleteFileAsync`) and the save finds the name free; a file that will not go is
+  refused as `file-locked` before any track is written, and the report names the
+  path `saveToFileFolder` returned rather than the name it was asked for. The
+  `Cover` added for the save holds
   the temp file's bytes, so a folder-only size takes it back off the track
   (`CoverList.removeAsync`) before the commit — without that the commit wrote
   those bytes into the tag, which is what rc12 did — and the anchor then points

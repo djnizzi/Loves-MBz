@@ -99,7 +99,11 @@ The contract:
    from. The group ID is the loaded release's, with the album's native
    release-group ID behind it.
 6. **Nothing is replaced by default.** A track with a front cover is kept unless
-   the tab's replace tick is set, and that tick is never stored.
+   the tab's replace tick is set, and that tick is never stored. A file of that
+   name in the album folder is kept too — the host writes `folder_2.jpg` beside
+   it — unless the tab's overwrite tick is set, which deletes that file before
+   the save (the host's own `checkExistence` false did not replace it, rc13) and
+   refuses the size when the file will not go.
 7. **The bytes are never kept.** A size is downloaded into `getTempFilePathAsync`
    and deleted on the window's next open; the preview's file is the file the
    write uses. The close only lists what is left — see the next rule.

@@ -87,6 +87,18 @@ assert.match(artCode, /if \(!wantsTag\) \{\s*if \(!\(await dropCoverAsync\(track
     'a folder-only size drops it before the commit');
 assert.match(artCode, /cover-stuck/,
     'and a track that will not give it back is not committed at all');
+
+// `checkExistence` false did not replace either: the host still wrote
+// `folder_2.jpg` beside `folder.jpg` (0.9.0-rc13). The file of that name goes
+// before the save, and only ever the album folder's own path.
+assert.match(artCode, /async function removeFileAsync\(path\)[\s\S]{0,1200}?fs\.deleteFileAsync\(path\)/,
+    'the file a save would replace is deleted first');
+assert.match(artCode, /var cleared = await removeFileAsync\(joinPath\(folder, result\.name\)\)/,
+    'and it is the album folder path for that size, never a track');
+assert.match(artCode, /if \(cleared\.existed && !cleared\.removed\)[\s\S]{0,300}?file-locked/,
+    'a file that will not go is refused, not written beside');
+assert.match(artCode, /if \(landed\) result\.name = landed/,
+    'the report names the file the host actually wrote');
 assert.doesNotMatch(artCode, /saveToFileFolder\(folder,/,
     'a folder there would be saved in that folder\'s parent (0.9.0-rc6)');
 assert.match(artCode, /fetch\.awaitSlotAsync\(/, 'the archive request must take a slot');
@@ -599,6 +611,8 @@ assert.match(dialogCode, /window\.localListen\(box, 'click', function \(\) \{\s*
 assert.match(dialogCode, /Replace a file of that name already in the album folder/, 'the tab offers the overwrite tick');
 assert.match(dialogCode, /cover\.overwrite = coverChecked\(overwriteBox\)/, 'which is this press\'s answer');
 assert.match(dialogCode, /overwrite: cover\.overwrite/, 'and is handed to the write');
+assert.match(dialogCode, /if \(choice\.replaced && choice\.written\)/,
+    'the replaced sentence is only said when a file really went');
 assert.match(dialogCode, /show\(UI\.coverOverwriteRow, toFolder\)/, 'shown only when a size writes a file');
 assert.match(configSource, /var COVER_WHERE = \['off', 'tag', 'folder', 'both'\]/,
     'the configuration page accepts a size that goes to both places');
@@ -677,6 +691,26 @@ global.app.utils = {
 global.window.mbzFetch = mbzFetch;
 global.window.mbzArt = art;
 
+// The album folder as the host sees it: the names taken, and whether the file
+// of that name is still there. A host that finds the name taken writes `_2`
+// beside it — the very thing the replace tick is for.
+const folderFiles = new Set();
+const removedFiles = [];
+
+function hostFilesystem(exists, remove) {
+    return {
+        fileExistsAsync: async (path) => (exists ? exists(path) : folderFiles.has(path)),
+        deleteFileAsync: async (path) => {
+            if (remove) return remove(path);
+            if (!folderFiles.has(path)) throw new Error('no such file');
+            folderFiles.delete(path);
+            removedFiles.push(path);
+        }
+    };
+}
+
+global.app.filesystem = hostFilesystem();
+
 function fakeCover(storage) {
     return {
         coverStorage: storage,
@@ -686,10 +720,17 @@ function fakeCover(storage) {
         savedFrom: '',
         checked: null,
         // The host takes a track path and saves beside it, returning the file.
+        // A name already taken is kept, and the new file lands as `_2`.
         saveToFileFolder: async function (trackPath, name, checkExistence) {
             this.savedFrom = trackPath;
             this.checked = checkExistence;
-            this.savedTo = String(trackPath).replace(/[\\/][^\\/]*$/, '\\' + name);
+
+            const target = String(trackPath).replace(/[\\/][^\\/]*$/, '\\' + name);
+
+            this.existedAtSave = folderFiles.has(target);
+            this.savedTo = this.existedAtSave ? target.replace(/(\.[^.]+)$/, '_2$1') : target;
+            folderFiles.add(this.savedTo);
+
             return this.savedTo;
         }
     };
@@ -905,18 +946,62 @@ const artIndex = art.parseIndex({ images: [{
     assert.strictEqual(folderTracks[0].added[0].checked, true,
         'and an existing file of that name is kept, not replaced');
 
-    // The overwrite tick asks the host to replace the file instead of writing
-    // `folder_2.jpg` beside it.
+    // The overwrite tick replaces the file: `checkExistence` false did not do
+    // that on the host, so the file of that name goes before the save.
+    folderFiles.add('C:\\Music\\A\\folder.jpg');
+    removedFiles.length = 0;
+
     const replaceFile = [fakeTrack('C:\\Music\\A\\20.mp3')];
     const overwriteRun = await art.applyCoverAsync(
         { index: artIndex, tracks: replaceFile, folder: 'C:\\Music\\A', overwrite: true },
         [{ size: '500', where: 'folder', name: 'folder' }]
     );
 
+    assert.deepStrictEqual(removedFiles, ['C:\\Music\\A\\folder.jpg'],
+        'the file of that name is deleted before the save');
+    assert.strictEqual(replaceFile[0].added[0].existedAtSave, false,
+        'so the host finds the name free and writes folder.jpg');
+    assert.strictEqual(replaceFile[0].added[0].savedTo, 'C:\\Music\\A\\folder.jpg',
+        'and not folder_2.jpg');
     assert.strictEqual(replaceFile[0].added[0].checked, false,
-        'the overwrite tick passes checkExistence false, so folder.jpg is replaced');
-    assert.strictEqual(overwriteRun.choices[0].overwrite, true, 'and the report says the file was replaced');
+        'the overwrite tick still passes checkExistence false');
+    assert.strictEqual(overwriteRun.choices[0].replaced, true, 'the report says the file was replaced');
     assert.strictEqual(overwriteRun.choices[0].name, 'folder.jpg');
+
+    // A file that was kept, not replaced, is reported under the name the host
+    // wrote — the name it was asked for would have been a lie.
+    folderFiles.add('C:\\Music\\A\\kept.jpg');
+
+    const keptFile = [fakeTrack('C:\\Music\\A\\21.mp3')];
+    const keptFileRun = await art.applyCoverAsync(
+        { index: artIndex, tracks: keptFile, folder: 'C:\\Music\\A' },
+        [{ size: '500', where: 'folder', name: 'kept' }]
+    );
+
+    assert.strictEqual(keptFile[0].added[0].savedTo, 'C:\\Music\\A\\kept_2.jpg');
+    assert.strictEqual(keptFileRun.choices[0].name, 'kept_2.jpg',
+        'the report names the file that is actually in the folder');
+    assert.strictEqual(keptFileRun.choices[0].replaced, false, 'and nothing is called replaced');
+
+    // A file that will not go — open in another program — is refused before
+    // any track is written, rather than reported as replaced.
+    folderFiles.add('C:\\Music\\A\\locked.jpg');
+
+    const canDelete = global.app.filesystem;
+    global.app.filesystem = hostFilesystem(null, async () => { throw new Error('in use'); });
+
+    const locked = [fakeTrack('C:\\Music\\A\\22.mp3')];
+    const lockedRun = await art.applyCoverAsync(
+        { index: artIndex, tracks: locked, folder: 'C:\\Music\\A', overwrite: true },
+        [{ size: '500', where: 'folder', name: 'locked' }]
+    );
+
+    global.app.filesystem = canDelete;
+
+    assert.strictEqual(lockedRun.choices[0].refused, 'file-locked', 'the size is refused');
+    assert.match(lockedRun.choices[0].message, /could not be replaced/, 'with its own sentence');
+    assert.strictEqual(lockedRun.choices[0].written, 0, 'and nothing is written beside it');
+    assert.strictEqual(locked[0].added.length, 0, 'the track is never asked for a cover');
 
     // A chosen folder that is not the first track's: the save is anchored on a
     // track that sits in it, so that is the folder the host writes into.
@@ -935,6 +1020,8 @@ const artIndex = art.parseIndex({ images: [{
 
     // One size, both places: the tag copy on every track and one file in the
     // album folder, from the one download.
+    folderFiles.clear();
+
     const duo = [fakeTrack('C:\\Music\\A\\12.mp3'), fakeTrack('C:\\Music\\A\\13.mp3')];
     const bothRun = await art.applyCoverAsync(
         { index: artIndex, tracks: duo, folder: 'C:\\Music\\A' },
