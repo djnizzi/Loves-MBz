@@ -313,9 +313,10 @@ heading.
   album artist: `albumTitle` writes MediaMonkey's own **Album** field (`album`,
   the `Songs.Album` column that groups the `Albums` row), so it is keyed apart
   from `title`, the track's title, and the two rows never share a value.
-- **Tags vs. Library** is the window's third tab (0.7.2). What is left of the
+- **Tags vs. Library** is the window's last tab (0.7.2; third on the strip
+  until 0.9.0 put **Cover art** there). What is left of the
   old third tab is the disagreement strip, and it holds a panel of its own,
-  after **Fields to write**. The tab title says what
+  after **Fields to write** and the cover tab. The tab title says what
   the rows are — the library's ID against the tag's — so there is no lead-in
   sentence: a row is the sentence, taking the tab's width and printing both IDs
   whole — a shortened ID cannot be checked against the field — with **Update

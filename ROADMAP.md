@@ -777,7 +777,7 @@ come from a second host, with its own URLs, its own failures and its own
 storage model in MediaMonkey. The user decides **per size** whether a size is
 written into the tag or saved beside the files, and under which file name; that
 is configured once in the configuration page and again, in context, in the
-window's fourth tab. When the selection's files sit in more than one folder the
+window's cover tab. When the selection's files sit in more than one folder the
 window proposes one — the most frequent path — and offers the others.
 
 ### What the two services give us
@@ -891,10 +891,11 @@ inert for a size that does not go to the folder, though it keeps its value for
 when it does. The page saves the three settings it owns (the field set, the
 toolbar button, cover art) and nothing else.
 
-### The window's fourth tab
+### The window's third tab
 
-**Cover art**, appended after **Tags vs. Library** — the tab the setting is read
-back on, so the window and the configuration page cannot disagree. It holds:
+**Cover art**, between **Fields to write** and **Tags vs. Library** — the tab the
+setting is read back on, so the window and the configuration page cannot
+disagree. It holds:
 
 1. **The cover itself**, from the 250 thumbnail (or the smallest size the
    setting leaves on), with its resolution, and one line naming what the
@@ -1080,15 +1081,18 @@ selected files are two entries with their counts, exactly as for an album.
 
 ### Checklist
 
-Built as `0.9.0-rc7` on 2026-12-02; the MediaMonkey checks at the end of this
+Built as `0.9.0-rc9` on 2026-12-02; the MediaMonkey checks at the end of this
 list are still open.
 
 - [x] `mbzArt.js`: index, image choice, size fallback, the setting, the download
       and the write, with the archive's errors as its own.
 - [x] `mbzFetch.js`: the shared queue, spacing and `User-Agent` exported; the
       `covers` cache bag; `CACHE_VERSION` 2.
-- [x] The fourth tab: preview, rows, replace tick, **Save cover art**, status
+- [x] The cover tab: preview, rows, replace tick, **Save cover art**, status
       line, and the drawn fallback panel for an installed page that has none.
+- [x] The cover tab sits third, before **Tags vs. Library**, on the host's strip
+      and on the drawn bar, and the panels follow the same order so an
+      installed page and a fresh one hand over the same four.
 - [x] The release-group fallback: a release with no approved image — or one the
       lookup reports as `artwork: false` — borrows `/release-group/{id}/`,
       asked after the release's own archive, from the loaded release's group ID

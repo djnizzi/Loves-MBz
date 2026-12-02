@@ -39,7 +39,12 @@ size goes is yours to decide.
   one level up. The file is now saved from a track that sits in the chosen
   folder — the other selected tracks point at that one file — and the path they
   get uses the separator the folder does.
-- **A fourth tab: Cover art.** It draws the cover, names what the library
+- **The cover tab sits third, before Tags vs. Library.** The two changed
+  places: artwork is what the window's own button writes, so it reads beside
+  **Fields to write**, and the strip of library buttons closes the window. The
+  host's strip, the drawn bar and the order of the panels all carry the same
+  four, so a page kept from an older install hands over the same tabs.
+- **A third tab: Cover art.** It draws the cover, names what the library
   already has (*Library: 1 front cover, 600×600, in the tag*), and offers a row
   per size the configuration leaves on: where it goes, the file name it will be
   saved under, and a tick for this press. Its own button, **Save cover art**,
@@ -79,7 +84,7 @@ size goes is yours to decide.
   through the release lookup's own queue and spacing, the parsed index joins the
   shared cache, and a thumbnail that is not there steps up to the next larger
   size and then to the original, saying which size it wrote.
-- **Files outside the library get their art in their own file.** The fourth tab
+- **Files outside the library get their art in their own file.** The cover tab
   needs no special case for a selection with no album row: the release it loaded
   is the source, and the destinations are the file's own tag or folder. Nothing
   in the artwork path writes `Albums` or `Artists`, and it never puts one

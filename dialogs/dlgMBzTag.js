@@ -25,10 +25,10 @@ localRequirejs('mbzMbgid');
  * carries its channel separately, so a test build names it there.
  */
 var ADDON_VERSION = '0.9.0';
-var BUILD_CHANNEL = 'rc8';   // '' for a release build
+var BUILD_CHANNEL = 'rc9';   // '' for a release build
 
 /* Filled in by tools/build-mmip.js; empty when the dialog runs from source. */
-var BUILD_TIME = '2026-12-02 12:44';
+var BUILD_TIME = '2026-12-02 13:04';
 
 /* Restored whenever a release finally loads, so an error note does not linger. */
 var DEFAULT_NOTE = _('Nothing is written until Apply. Closing the window writes nothing.');
@@ -2064,9 +2064,9 @@ function init(params) {
         // so a fresh one takes them and the cards stay on screen.
         if (host && !host.controlClass && !host.getAttribute('data-control-class')) {
             if (UI.panelChanges.parentNode !== UI.scrollColumn) UI.scrollColumn.appendChild(UI.panelChanges);
-            if (UI.panelDiverge.parentNode !== UI.scrollColumn) UI.scrollColumn.appendChild(UI.panelDiverge);
             if (UI.panelTagSet.parentNode !== UI.scrollColumn) UI.scrollColumn.appendChild(UI.panelTagSet);
             if (UI.panelCover.parentNode !== UI.scrollColumn) UI.scrollColumn.appendChild(UI.panelCover);
+            if (UI.panelDiverge.parentNode !== UI.scrollColumn) UI.scrollColumn.appendChild(UI.panelDiverge);
             removeNode(host);
             host = null;
         }
@@ -2104,8 +2104,8 @@ function init(params) {
             try {
                 tabs.addTab(_('ID and changes'));
                 tabs.addTab(_('Fields to write'));
-                tabs.addTab(_('Tags vs. Library'));
                 tabs.addTab(_('Cover art'));
+                tabs.addTab(_('Tags vs. Library'));
             } catch (e) {
                 removeNode(host);
                 return false;
@@ -2128,8 +2128,8 @@ function init(params) {
         clearHidden(UI.panelCover);
         panels[count - 4].appendChild(UI.panelChanges);
         panels[count - 3].appendChild(UI.panelTagSet);
-        panels[count - 2].appendChild(UI.panelDiverge);
-        panels[count - 1].appendChild(UI.panelCover);
+        panels[count - 2].appendChild(UI.panelCover);
+        panels[count - 1].appendChild(UI.panelDiverge);
 
         UI.tabsHost = host;
         UI.tabs = tabs;
@@ -2198,8 +2198,8 @@ function init(params) {
 
         bar.appendChild(changes);
         bar.appendChild(tagSet);
-        bar.appendChild(diverge);
         bar.appendChild(coverTab);
+        bar.appendChild(diverge);
         host.insertBefore(bar, UI.scrollColumn);
 
         UI.tabBar = bar;
@@ -2477,7 +2477,16 @@ function init(params) {
         if (!UI.panelCover) {
             var panel = makeNode('div', 'mbzPanel mbzSection mbzHidden', 'panelCover');
 
-            if (UI.scrollColumn) UI.scrollColumn.appendChild(panel);
+            if (UI.scrollColumn && UI.scrollColumn.insertBefore) {
+                // The cover tab sits third, before the strip's; a page with
+                // neither panel takes it at the end.
+                var before = (UI.panelDiverge && UI.panelDiverge.parentNode === UI.scrollColumn)
+                    ? UI.panelDiverge
+                    : null;
+
+                UI.scrollColumn.insertBefore(panel, before);
+            }
+
             UI.panelCover = panel;
         }
 
@@ -3719,11 +3728,14 @@ function init(params) {
             panel = makeNode('div', 'mbzPanel mbzSection mbzHidden', 'panelDiverge');
 
             if (UI.scrollColumn && UI.scrollColumn.insertBefore) {
-                // The strip is the third tab, so the panel goes after the field
-                // table's; a page with neither takes it at the end.
-                var after = (UI.panelTagSet && UI.panelTagSet.parentNode === UI.scrollColumn)
-                    ? UI.panelTagSet.nextSibling
-                    : null;
+                // The strip is the last tab, so the panel goes after the cover
+                // tab's; a page with neither takes it at the end.
+                var anchor = (UI.panelCover && UI.panelCover.parentNode === UI.scrollColumn)
+                    ? UI.panelCover
+                    : ((UI.panelTagSet && UI.panelTagSet.parentNode === UI.scrollColumn)
+                        ? UI.panelTagSet
+                        : null);
+                var after = anchor ? anchor.nextSibling : null;
 
                 UI.scrollColumn.insertBefore(panel, after);
             }

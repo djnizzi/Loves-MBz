@@ -1962,7 +1962,7 @@ global.app = {
     // control, or draws its own bar — so an installed page that predates the
     // split gets the same four panels. The tag editor's tab went in 0.7.2; the
     // strip of library buttons that shared it has a tab of its own, and 0.9.0
-    // appends Cover art.
+    // adds Cover art as the third tab, which puts the strip last.
     assert.doesNotMatch(dialogHtml, /data-id="tabBar"|data-tab=/,
         'the tab strip is drawn by the script, never pinned in a page an install may keep');
 
@@ -2060,14 +2060,16 @@ global.app = {
         'the first panel is the first tab\'s content');
     assert.match(dialogCode, /panels\[count - 3\]\.appendChild\(UI\.panelTagSet\)/,
         'the catalogue is the second tab\'s content');
-    assert.match(dialogCode, /panels\[count - 2\]\.appendChild\(UI\.panelDiverge\)/,
-        'the strip is the third tab\'s content');
-    assert.match(dialogCode, /panels\[count - 1\]\.appendChild\(UI\.panelCover\)/,
-        'cover art is the fourth tab\'s content');
-    assert.match(dialogCode, /tabs\.addTab\(_\('Fields to write'\)\);\s*tabs\.addTab\(_\('Tags vs\. Library'\)\);/,
-        'the strip is the third tab, after the catalogue');
-    assert.match(dialogCode, /tabs\.addTab\(_\('Cover art'\)\)/,
-        'cover art is appended after Tags vs. Library');
+    assert.match(dialogCode, /panels\[count - 2\]\.appendChild\(UI\.panelCover\)/,
+        'cover art is the third tab\'s content');
+    assert.match(dialogCode, /panels\[count - 1\]\.appendChild\(UI\.panelDiverge\)/,
+        'the strip is the last tab\'s content');
+    assert.match(dialogCode, /tabs\.addTab\(_\('Fields to write'\)\);\s*tabs\.addTab\(_\('Cover art'\)\);/,
+        'cover art is the third tab, after the catalogue');
+    assert.match(dialogCode, /tabs\.addTab\(_\('Cover art'\)\);\s*tabs\.addTab\(_\('Tags vs\. Library'\)\);/,
+        'the strip is the last tab');
+    assert.match(dialogCode, /function buildTabBar[\s\S]{0,1200}bar\.appendChild\(coverTab\);\s*bar\.appendChild\(diverge\);/,
+        'the fallback bar draws the same order');
     assert.doesNotMatch(dialogCode, /tabs\.addTab\(_\('MusicBrainz tags'\)\)/,
         'the tags are not a tab of their own');
     assert.match(dialogCode, /while \(tabs\.length\) tabs\.closeTab\(tabs\.items\[0\]\)/,

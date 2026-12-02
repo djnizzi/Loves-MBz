@@ -526,16 +526,18 @@ assert.strictEqual(configSettings.lovesMBzCoverArt, undefined,
 // The window
 // --------------------------------------------------------------------------
 
-assert.match(dialogHtml, /data-id="panelCover"/, 'the fourth tab has its mount point');
+assert.match(dialogHtml, /data-id="panelCover"/, 'the third tab has its mount point');
 assert.match(dialogHtml, /data-id="panelCover"><\/div>/, 'and is a mount point, not a second copy of the panel');
-assert.ok(dialogHtml.indexOf('data-id="panelDiverge"') < dialogHtml.indexOf('data-id="panelCover"'),
-    'Cover art is the last tab');
+assert.ok(dialogHtml.indexOf('data-id="panelCover"') < dialogHtml.indexOf('data-id="panelDiverge"'),
+    'Cover art is the third tab, before Tags vs. Library');
 
 assert.match(dialogCode, /localRequirejs\('mbzArt'\)/, 'the window loads the artwork engine');
 assert.match(dialogCode, /tabs\.addTab\(_\('Cover art'\)\)/, 'the strip carries the tab');
 assert.match(dialogCode, /tabs\.length !== 4/, 'four tabs, not three');
-assert.match(dialogCode, /panels\[count - 1\]\.appendChild\(UI\.panelCover\)/,
-    'the artwork panel is the fourth tab\'s content');
+assert.match(dialogCode, /panels\[count - 2\]\.appendChild\(UI\.panelCover\)/,
+    'the artwork panel is the third tab\'s content');
+assert.match(dialogCode, /tabs\.addTab\(_\('Cover art'\)\);\s*tabs\.addTab\(_\('Tags vs\. Library'\)\);/,
+    'cover art is the third tab, with the strip after it');
 assert.match(dialogCode, /function showTab[\s\S]{0,300}'cover'/, 'the fallback bar can show it too');
 assert.match(dialogCode, /function buildTabBar[\s\S]{0,1200}'tabCover'/, 'and draws a button for it');
 
