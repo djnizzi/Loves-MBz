@@ -25,10 +25,10 @@ localRequirejs('mbzMbgid');
  * carries its channel separately, so a test build names it there.
  */
 var ADDON_VERSION = '0.9.0';
-var BUILD_CHANNEL = 'rc10';   // '' for a release build
+var BUILD_CHANNEL = 'rc11';   // '' for a release build
 
 /* Filled in by tools/build-mmip.js; empty when the dialog runs from source. */
-var BUILD_TIME = '2026-12-02 13:11';
+var BUILD_TIME = '2026-12-02 13:21';
 
 /* Restored whenever a release finally loads, so an error note does not linger. */
 var DEFAULT_NOTE = _('Nothing is written until Apply. Closing the window writes nothing.');
@@ -2558,7 +2558,10 @@ function init(params) {
     }
 
     function coverDestinationText(where) {
-        return where === 'folder' ? _('Into the album folder') : _('Into the tag');
+        if (where === 'folder') return _('Into the album folder');
+        if (where === 'both') return _('Into the tag and the album folder');
+
+        return _('Into the tag');
     }
 
     function coverResolutionText(choice) {
@@ -2596,7 +2599,7 @@ function init(params) {
                 name.appendChild(input);
             }
 
-            if (choice.where !== 'folder') {
+            if (choice.where === 'tag') {
                 name.title = _('Only a size saved in the folder uses a file name.');
             }
 
@@ -2674,7 +2677,9 @@ function init(params) {
 
         renderCoverRows();
 
-        var toFolder = cover.choices.some(function (choice) { return choice.where === 'folder'; });
+        var toFolder = cover.choices.some(function (choice) {
+            return choice.where === 'folder' || choice.where === 'both';
+        });
         show(UI.coverFolderRow, toFolder);
 
         if (toFolder && UI.coverFolderLine) {
@@ -3017,10 +3022,15 @@ function init(params) {
             }
 
             if (choice.written) {
-                parts.push(choice.where === 'folder'
-                    ? sprintf(_('Wrote %s into the album folder as %s.'), label, name)
-                    : sprintf(_('Wrote %s into the tag on %s.'), label,
+                if (choice.where === 'folder') {
+                    parts.push(sprintf(_('Wrote %s into the album folder as %s.'), label, name));
+                } else if (choice.where === 'both') {
+                    parts.push(sprintf(_('Wrote %s into the tag on %s and into the album folder as %s.'),
+                        label, countLabel(choice.written, _('track'), _('tracks')), name));
+                } else {
+                    parts.push(sprintf(_('Wrote %s into the tag on %s.'), label,
                         countLabel(choice.written, _('track'), _('tracks'))));
+                }
             }
 
             if (choice.wroteSize && choice.wroteSize !== choice.size) {

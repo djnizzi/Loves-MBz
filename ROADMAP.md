@@ -874,17 +874,20 @@ no list of its own:
 
 | Size | Where it goes | File name |
 |---|---|---|
-| Small (250 px) | Off / Into the tag / Into the album folder | `cover-250` |
+| Small (250 px) | Off / Into the tag / Into the album folder / Into the tag and the album folder | `cover-250` |
 | Medium (500 px) | … | `cover-500` |
 | Large (1200 px) | … | `cover-1200` |
 | Original | … | `cover-original` |
 
 plus a sentence naming the consequences: *Each size is written once per album.
 Two sizes into the tag means two front images in every file; two folder sizes
-with the same name share one file, and the window then writes only the first.*
-The destination row uses the host's `Dropdown` when it initialises and a plain
-`<select>` when it does not, and the name an `Edit` (a plain text input when the
-host will not make one), the way `checkbox()` already falls back. A name is
+with the same name share one file, and the window then writes only the first.
+A size set to both places is downloaded once and written twice — into the tag
+on every track and into one file in the album folder.*
+The destination row is the page's own dropdown (the host's `Dropdown` is not in
+the Addons panel, and a native select's list is the browser's), and the name an
+`Edit` (a plain text input when the host will not make one), the way
+`checkbox()` already falls back. A name is
 checked where it is typed — trimmed, no separator, no drive letter, no `..` — and
 a rejected one keeps the default instead of being saved. The name field is
 inert for a size that does not go to the folder, though it keeps its value for
@@ -1083,7 +1086,7 @@ selected files are two entries with their counts, exactly as for an album.
 
 ### Checklist
 
-Built as `0.9.0-rc10` on 2026-12-02; the MediaMonkey checks at the end of this
+Built as `0.9.0-rc11` on 2026-12-02; the MediaMonkey checks at the end of this
 list are still open.
 
 - [x] `mbzArt.js`: index, image choice, size fallback, the setting, the download
@@ -1092,6 +1095,9 @@ list are still open.
       `covers` cache bag; `CACHE_VERSION` 2.
 - [x] The cover tab: preview, rows, replace tick, **Save cover art**, status
       line, and the drawn fallback panel for an installed page that has none.
+- [x] A size can go to both places: one download, the tag copy on every track
+      and one file beside them, with the folder half kept for a format that
+      cannot hold an image.
 - [x] The cover tab sits third, before **Tags vs. Library**, on the host's strip
       and on the drawn bar, and the panels follow the same order so an
       installed page and a fresh one hand over the same four.

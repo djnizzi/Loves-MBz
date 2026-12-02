@@ -726,7 +726,8 @@ path. `mbzFetch.js` supplies the queue (`enqueueAsync`), the spacing
   (`CACHE_VERSION` 2, 8 entries, 30 minutes); image bytes never do.
 - **The setting.** `lovesMBzCoverArt` is JSON text, because MediaMonkey's
   `getValue` hands back only scalars: `{ version: 1, sizes: { '500': { where,
-  name }, … } }`, with `where` one of `off`, `tag`, `folder`. Defaults are 500
+  name }, … } }`, with `where` one of `off`, `tag`, `folder`, `both`. Defaults
+  are 500
   into the tag and the rest off, named `cover-250`, `cover-500`, `cover-1200` and
   `cover-original`. A missing or other-versioned setting falls back to those
   defaults; a stored map is the user's answer, so a size it leaves out is off. A
@@ -743,7 +744,11 @@ path. `mbzFetch.js` supplies the queue (`enqueueAsync`), the spacing
   folder: `saveToFileFolder(trackPath, name, true)` — the host takes the folder
   from the track's path, so the file is saved from a track that sits in the
   chosen folder (a folder passed there lands in that folder's parent, which is
-  what rc6 did), and the other selected tracks point at that one file. `canFileStoreImages` false (WAV, some APE) is
+  what rc6 did), and the other selected tracks point at that one file. `both`
+  is the two halves of one size: every track gets the tag copy and the anchor
+  saves the one file, from the same download — a format that cannot hold an
+  image keeps the folder half and is counted once in `skippedFormat`.
+  `canFileStoreImages` false (WAV, some APE) is
   reported as skipped and never written somewhere else. A track with a front
   cover is kept unless `plan.replace`. Two folder sizes that resolve to one file
   name write the first and refuse the second, by name. Failures are collected

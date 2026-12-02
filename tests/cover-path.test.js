@@ -556,6 +556,16 @@ assert.match(dialogCode, /art\.coverSizes\(\)/, 'the setting decides which sizes
 assert.match(dialogCode, /art\.proposeFolder\(/, 'the folder is proposed from the selection');
 assert.match(dialogCode, /art\.applyCoverAsync\(/, 'artwork is written by the engine');
 assert.match(dialogCode, /preloaded: cover\.preloaded/, 'the preview\'s download is the write\'s download');
+assert.match(dialogCode, /where === 'both'\) return _\('Into the tag and the album folder'\)/,
+    'the tab names the both destination');
+assert.match(dialogCode, /choice\.where === 'folder' \|\| choice\.where === 'both'/,
+    'and shows the folder line for it');
+assert.match(configSource, /var COVER_WHERE = \['off', 'tag', 'folder', 'both'\]/,
+    'the configuration page accepts a size that goes to both places');
+assert.match(configSource, /value: 'both', text: phrase\('Into the tag and the album folder'\)/,
+    'and offers it in the destination dropdown');
+assert.match(configSource, /where !== 'folder' && where !== 'both'/,
+    'a both size takes a file name, so two of them can clash');
 // The close calls no host object: `deleteFileAsync` at unload ran while
 // MediaMonkey was tearing the window down, and the next library action raised
 // "Application throw an exception: Invalid pointer operation" (0.9.0-rc9).
@@ -835,6 +845,32 @@ const artIndex = art.parseIndex({ images: [{
     assert.strictEqual(spread[1].added[0].savedTo, 'C:\\Music\\B\\front.jpg');
     assert.strictEqual(spread[0].added[0].source, 'C:\\Music\\B\\front.jpg',
         'and the track in the other folder points at that file');
+
+    // One size, both places: the tag copy on every track and one file in the
+    // album folder, from the one download.
+    const duo = [fakeTrack('C:\\Music\\A\\12.mp3'), fakeTrack('C:\\Music\\A\\13.mp3')];
+    const bothRun = await art.applyCoverAsync(
+        { index: artIndex, tracks: duo, folder: 'C:\\Music\\A' },
+        [{ size: '500', where: 'both', name: 'folder' }]
+    );
+
+    assert.strictEqual(bothRun.choices[0].where, 'both', 'the choice keeps its destination');
+    assert.strictEqual(bothRun.choices[0].written, 2, 'both tracks are written');
+    assert.strictEqual(bothRun.choices[0].name, 'folder.jpg', 'the file name is the one set for it');
+    assert.strictEqual(duo[0].added.length, 2, 'the first track carries the tag copy and the file');
+    assert.strictEqual(duo[0].added[0].moved, true, 'the tag copy is moved into the tag');
+    assert.strictEqual(duo[0].added[1].savedTo, 'C:\\Music\\A\\folder.jpg',
+        'and the file is saved beside the same tracks');
+    assert.strictEqual(duo[1].added.length, 1, 'the other track gets the tag copy only, not a second file');
+    assert.strictEqual(duo[1].added[0].moved, true);
+
+    // A stored `both` is read back as it was written.
+    const bothSetting = art.normalizeSetting({
+        version: art.readCoverSetting().version,
+        sizes: { '500': { where: 'both', name: 'folder' } }
+    });
+
+    assert.strictEqual(bothSetting.sizes['500'].where, 'both', 'the setting keeps a both size');
 
     // A folder size with no folder is refused, never written to a guessed path.
     const noFolder = await art.applyCoverAsync(

@@ -37,7 +37,7 @@
     var RELEASE_LINK_SETTING_KEY = 'lovesMBzReleaseLinkButton';
     var COVER_SETTING_KEY = 'lovesMBzCoverArt';
     var COVER_SETTING_VERSION = 1;
-    var COVER_WHERE = ['off', 'tag', 'folder'];
+    var COVER_WHERE = ['off', 'tag', 'folder', 'both'];
 
     /* A file name, not a path: no separator, no drive letter, no `..`. */
     var COVER_NAME_PROBLEM = /[\\/:*?"<>|]|\.\./;
@@ -307,7 +307,8 @@
         return [
             { value: 'off', text: phrase('Off') },
             { value: 'tag', text: phrase('Into the tag') },
-            { value: 'folder', text: phrase('Into the album folder') }
+            { value: 'folder', text: phrase('Into the album folder') },
+            { value: 'both', text: phrase('Into the tag and the album folder') }
         ];
     }
 
@@ -816,7 +817,11 @@
             var clashes = [];
 
             (this.covers || []).forEach(function (row) {
-                if (dropdownValue(row.where) !== 'folder') return;
+                var where = dropdownValue(row.where);
+
+                // A `both` size writes a file too, so it takes a name and can
+                // clash with another size's file.
+                if (where !== 'folder' && where !== 'both') return;
 
                 var name = cleanCoverName(editValue(row.name)) || row.defaultName;
                 var key = name.toLowerCase();

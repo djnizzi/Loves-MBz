@@ -39,6 +39,11 @@ size goes is yours to decide.
   one level up. The file is now saved from a track that sits in the chosen
   folder — the other selected tracks point at that one file — and the path they
   get uses the separator the folder does.
+- **A size can go to both places.** A fourth destination, **Into the tag and
+  the album folder**, downloads the size once and writes it twice: the tag copy
+  on every selected track, and one file — `folder.jpg`, or the name set for it —
+  beside them. A format that cannot hold an image keeps the folder half and is
+  counted once as skipped, and the tab's line names both writes.
 - **Closing the window touches no host object.** Using the window and then
   switching album raised *Application throw an exception: Invalid pointer
   operation* in MediaMonkey. The page's `unload` handler was deleting its temp

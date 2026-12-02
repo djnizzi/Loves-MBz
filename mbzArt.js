@@ -71,7 +71,7 @@
     var DEFAULT_WHERE = { '250': 'off', '500': 'tag', '1200': 'off', original: 'off' };
     var DEFAULT_NAMES = { '250': 'cover-250', '500': 'cover-500', '1200': 'cover-1200', original: 'cover-original' };
 
-    var WHERE_VALUES = ['off', 'tag', 'folder'];
+    var WHERE_VALUES = ['off', 'tag', 'folder', 'both'];
 
     function sizeKeys() {
         return SIZES.map(function (size) { return size.key; });
@@ -792,7 +792,13 @@
         for (var c = 0; c < (choices || []).length; c++) {
             var choice = choices[c] || {};
             var sizeKey = choice.size;
-            var where = choice.where === 'folder' ? 'folder' : 'tag';
+            // `both` writes the same downloaded bytes twice: into the tag on
+            // every track and into one file in the album folder.
+            var where = (choice.where === 'folder' || choice.where === 'both')
+                ? choice.where
+                : 'tag';
+            var wantsTag = where !== 'folder';
+            var wantsFile = where !== 'tag';
             var result = {
                 size: sizeKey,
                 where: where,
@@ -809,7 +815,7 @@
 
             results.push(result);
 
-            if (where === 'folder' && !folder) {
+            if (wantsFile && !folder) {
                 result.refused = 'no-folder';
                 continue;
             }
@@ -826,7 +832,7 @@
                 result.file = downloaded.file;
                 result.wroteSize = downloaded.size;
 
-                if (where === 'folder') {
+                if (wantsFile) {
                     result.name = fileNameFor(sizeKey, choice.name, downloaded.url);
 
                     // Two sizes resolving to one file name share a file: the
@@ -849,7 +855,7 @@
 
                 for (var o = 0; o < tracks.length; o++) order.push(o);
 
-                if (where === 'folder') {
+                if (wantsFile) {
                     var anchor = -1;
 
                     for (var a = 0; a < tracks.length; a++) {
@@ -872,38 +878,52 @@
                         continue;
                     }
 
-                    if (where === 'tag' && !canStoreImages(path)) {
-                        result.skipped++;
+                    // A format that cannot hold an image keeps the folder half
+                    // of a `both` size: the bytes are a file either way.
+                    var tagPossible = canStoreImages(path);
+
+                    if (wantsTag && !tagPossible) {
                         result.skippedFormat++;
-                        continue;
+
+                        if (!wantsFile) {
+                            result.skipped++;
+                            continue;
+                        }
                     }
 
                     try {
-                        if (where === 'tag') {
+                        if (wantsTag && tagPossible) {
                             var cover = await track.addCoverAsync(downloaded.file);
 
                             if (cover && cover.coverStorage !== 0 && typeof cover.move2TagAsync === 'function') {
                                 await cover.move2TagAsync();
                             }
-                        } else if (typeof track.addCoverAsync !== 'function') {
-                            throw makeError(_('This track cannot take a cover.'), 'no-cover');
-                        } else if (!savedPath) {
-                            // The first track saves the file, from its own path:
-                            // the host takes the folder from the path, and a
-                            // folder here lands in that folder's parent.
-                            var folderCover = await track.addCoverAsync(downloaded.file);
-                            var wrote = (folderCover && typeof folderCover.saveToFileFolder === 'function')
-                                ? await folderCover.saveToFileFolder(path, result.name, true)
-                                : null;
+                        }
 
-                            savedPath = (typeof wrote === 'string' && wrote)
-                                ? wrote
-                                : joinPath(folder, result.name);
-                        } else {
-                            // The rest point at that one file, so a track in
-                            // another folder references it instead of growing a
-                            // second copy.
-                            await track.addCoverAsync(savedPath);
+                        if (wantsFile) {
+                            if (typeof track.addCoverAsync !== 'function') {
+                                throw makeError(_('This track cannot take a cover.'), 'no-cover');
+                            }
+
+                            if (!savedPath) {
+                                // The first track saves the file, from its own
+                                // path: the host takes the folder from the path,
+                                // and a folder here lands in that folder's parent.
+                                var folderCover = await track.addCoverAsync(downloaded.file);
+                                var wrote = (folderCover && typeof folderCover.saveToFileFolder === 'function')
+                                    ? await folderCover.saveToFileFolder(path, result.name, true)
+                                    : null;
+
+                                savedPath = (typeof wrote === 'string' && wrote)
+                                    ? wrote
+                                    : joinPath(folder, result.name);
+                            } else if (!wantsTag) {
+                                // A folder-only size: the rest point at that one
+                                // file, so a track in another folder references
+                                // it instead of growing a second copy. A `both`
+                                // track already carries the tag copy.
+                                await track.addCoverAsync(savedPath);
+                            }
                         }
 
                         if (typeof track.commitAsync === 'function') await track.commitAsync();
