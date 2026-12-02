@@ -11,6 +11,23 @@ release has artwork; the images themselves come from a second host, with its own
 URLs, its own failures and its own storage model in MediaMonkey — and where each
 size goes is yours to decide.
 
+- **A size sent to the folder stays out of the tag.** The folder half needs a
+  `Cover` object, and the only way to get one is `addCoverAsync`, which puts the
+  temp file's bytes in that track's list; the commit that followed wrote them
+  into the tag too, so 500 set to **Into the album folder** arrived in the tag of
+  the anchor track beside the 1200 that did go there. The cover is now taken back
+  off the track before the commit, the anchor points at the saved file like every
+  other track, and a track that will not give it back is not committed at all.
+- **A tick stays ticked, or stays unticked.** The rows are drawn from the
+  archive's answer and the preview landing redraws them a moment later, so a
+  size unticked in that window came back ticked and was written. The redraw reads
+  the rows that are on screen before it replaces them, and a click records the
+  tick on the choice itself.
+- **A file already in the folder can be replaced.** MediaMonkey keeps it and
+  writes the new one as `folder_2.jpg`. The cover tab now has **Replace a file of
+  that name already in the album folder**, off by default and never stored, which
+  passes `checkExistence` false so the name set for the size is the file that
+  ends up there; the status line says when a file was replaced.
 - **The folder picker is the window's own dropdown.** With more than one
   folder in the selection the cover tab asked the host for its `Dropdown`
   control, and MediaMonkey painted a bare white box under the row — no folder

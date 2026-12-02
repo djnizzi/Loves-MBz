@@ -969,13 +969,19 @@ result line; neither runs the other's work.
    from the track's path, so the save is anchored on a track that sits in the
    folder the tab proposed (or the one picked there), and given a folder it
    writes in that folder's parent (0.9.0-rc6). The file carries that size's own
-   name, `checkExistence` keeps an existing file, and every selected track gets
-   the cover row pointing at it, so a track in another folder references that
-   one file instead of growing a second copy. Two folder sizes that resolve to the same file name: the first
-   is written, the second is refused and both are named.
+   name, and every selected track gets the cover row pointing at it, so a track
+   in another folder references that one file instead of growing a second copy.
+   Two folder sizes that resolve to the same file name: the first is written,
+   the second is refused and both are named. The cover object the save needs is
+   added to a track's list and taken back off it before the commit, so a
+   folder-only size embeds nothing; a track that will not give it back is not
+   committed.
 4. **Nothing is replaced by default.** A track whose cover list already holds a
    front cover is skipped and counted unless the replace tick is set — the same
-   rule as the field table's "already matches" rows.
+   rule as the field table's "already matches" rows. A file of that name already
+   in the album folder is kept too — the host writes `folder_2.jpg` beside it —
+   unless the tab's own overwrite tick is set, which passes `checkExistence`
+   false; that tick, like the replace tick, is never stored.
 5. **Per track, per size, failures kept apart**, like `applySelectionAsync`: one
    unreadable file is reported and the rest still commit. The status line is one
    sentence per destination:
@@ -1086,7 +1092,7 @@ selected files are two entries with their counts, exactly as for an album.
 
 ### Checklist
 
-Built as `0.9.0-rc12` on 2026-12-02; the MediaMonkey checks at the end of this
+Built as `0.9.0-rc13` on 2026-12-02; the MediaMonkey checks at the end of this
 list are still open.
 
 - [x] `mbzArt.js`: index, image choice, size fallback, the setting, the download
@@ -1098,6 +1104,15 @@ list are still open.
 - [x] A size can go to both places: one download, the tag copy on every track
       and one file beside them, with the folder half kept for a format that
       cannot hold an image.
+- [x] A size sent to the folder only saves a file: the cover added for
+      `saveToFileFolder` is removed before the commit, so nothing reaches the
+      tag, and the anchor track points at the saved file.
+- [x] A tick is the user's answer: a redraw after the preview lands reads the
+      rows on screen first, so an unticked size stays unwritten.
+- [x] **Replace a file of that name already in the album folder**: off by
+      default, never stored, and `checkExistence` false when set, so the name
+      set for the size replaces `folder.jpg` instead of landing as
+      `folder_2.jpg`.
 - [x] The cover tab sits third, before **Tags vs. Library**, on the host's strip
       and on the drawn bar, and the panels follow the same order so an
       installed page and a fresh one hand over the same four.

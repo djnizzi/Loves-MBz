@@ -765,14 +765,52 @@
     }
 
     /**
+     * Takes a cover back off a track's own list, before the commit.
+     *
+     * A folder save needs a `Cover` object, and the only way to get one is
+     * `track.addCoverAsync(file)`, which puts it in that track's list. Left
+     * there, the commit that follows writes those bytes into the tag as well —
+     * that is how a size sent to the folder only arrived in the tag on the
+     * anchor track (0.9.0-rc12). The list is the track's, so the host's own
+     * removal is the way back out.
+     *
+     * @returns {Promise<boolean>} whether the host took it out
+     */
+    async function dropCoverAsync(track, cover) {
+        if (!cover) return true;
+
+        try {
+            var list = (typeof track.loadCoverListAsync === 'function')
+                ? await track.loadCoverListAsync()
+                : (track.coverList || null);
+
+            if (list && typeof list.removeAsync === 'function') {
+                await list.removeAsync(cover);
+                return true;
+            }
+
+            if (list && typeof list.remove === 'function') {
+                list.remove(cover);
+                return true;
+            }
+        } catch (e) {
+            return false;
+        }
+
+        return false;
+    }
+
+    /**
      * The artwork's one write path, beside `applySelectionAsync` rather than
      * inside it. One download per size, however many tracks are written; then
      * per track, per size, with each failure reported instead of ending the
      * run.
      *
      * @param {{tracks: Array, folder?: string, replace?: boolean,
-     *   index: object, preloaded?: Object}} plan  the loaded release's archive
-     *        index, and any size the window already downloaded for its preview
+     *   overwrite?: boolean, index: object, preloaded?: Object}} plan  the
+     *        loaded release's archive index, any size the window already
+     *        downloaded for its preview, and whether a file already in the
+     *        folder is replaced rather than kept under another name
      * @param {Array<{size: string, where: string, name: string}>} choices
      *        the sizes this press writes, as the tab shows them
      * @returns {Promise<{tracks: number, choices: Array, tempFiles: Array}>}
@@ -781,6 +819,9 @@
         var tracks = (plan && plan.tracks) || [];
         var index = plan && plan.index;
         var replace = !!(plan && plan.replace);
+        // `saveToFileFolder`'s `checkExistence`: true keeps a file of that name
+        // and writes this one as `folder_2.jpg`, false replaces it.
+        var overwrite = !!(plan && plan.overwrite);
         var folder = (plan && plan.folder) || '';
         var results = [];
         var tempFiles = [];
@@ -802,6 +843,7 @@
             var result = {
                 size: sizeKey,
                 where: where,
+                overwrite: wantsFile && overwrite,
                 name: '',
                 file: '',
                 written: 0,
@@ -911,12 +953,26 @@
                                 // and a folder here lands in that folder's parent.
                                 var folderCover = await track.addCoverAsync(downloaded.file);
                                 var wrote = (folderCover && typeof folderCover.saveToFileFolder === 'function')
-                                    ? await folderCover.saveToFileFolder(path, result.name, true)
+                                    ? await folderCover.saveToFileFolder(path, result.name, !overwrite)
                                     : null;
 
                                 savedPath = (typeof wrote === 'string' && wrote)
                                     ? wrote
                                     : joinPath(folder, result.name);
+
+                                // The cover just added holds the temp file's own
+                                // bytes and was added only so the host had
+                                // something to save. A folder-only size must not
+                                // leave them in the tag, where the commit below
+                                // would put them: it goes back out, and the
+                                // track points at the file like the others.
+                                if (!wantsTag) {
+                                    if (!(await dropCoverAsync(track, folderCover))) {
+                                        throw makeError(_('The file was saved, but the track would not give the cover back, so the track was not committed.'), 'cover-stuck');
+                                    }
+
+                                    await track.addCoverAsync(savedPath);
+                                }
                             } else if (!wantsTag) {
                                 // A folder-only size: the rest point at that one
                                 // file, so a track in another folder references

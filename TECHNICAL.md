@@ -741,10 +741,18 @@ path. `mbzFetch.js` supplies the queue (`enqueueAsync`), the spacing
   `User-Agent`), so no image bytes pass through the dialog's JavaScript. Into
   the tag: `track.addCoverAsync(file)`, then `move2TagAsync()` when the host's
   global image location put it in the folder, then `commitAsync()`. Into the
-  folder: `saveToFileFolder(trackPath, name, true)` — the host takes the folder
-  from the track's path, so the file is saved from a track that sits in the
-  chosen folder (a folder passed there lands in that folder's parent, which is
-  what rc6 did), and the other selected tracks point at that one file. `both`
+  folder: `saveToFileFolder(trackPath, name, !plan.overwrite)` — the host takes
+  the folder from the track's path, so the file is saved from a track that sits
+  in the chosen folder (a folder passed there lands in that folder's parent,
+  which is what rc6 did), and the other selected tracks point at that one file.
+  `checkExistence` true keeps a file of that name and writes this one as
+  `folder_2.jpg`; the cover tab's **Replace a file of that name already in the
+  album folder** tick passes false instead. The `Cover` added for the save holds
+  the temp file's bytes, so a folder-only size takes it back off the track
+  (`CoverList.removeAsync`) before the commit — without that the commit wrote
+  those bytes into the tag, which is what rc12 did — and the anchor then points
+  at the saved file like the rest. A track that will not give the cover back is
+  not committed and is reported. `both`
   is the two halves of one size: every track gets the tag copy and the anchor
   saves the one file, from the same download — a format that cannot hold an
   image keeps the folder half and is counted once in `skippedFormat`.
@@ -766,7 +774,11 @@ path. `mbzFetch.js` supplies the queue (`enqueueAsync`), the spacing
   gets the same one. It shows the library's own cover line from the first
   selected track's `loadCoverListAsync()`, the size rows the setting leaves on,
   the folder proposal (`proposeFolder`: most frequent directory, ties in
-  selection order, tracks with no path ignored) and the replace tick. Nothing
+  selection order, tracks with no path ignored), the replace tick and the
+  overwrite tick — each press's answer, never stored. A redraw reads the ticks
+  off the rows it is about to replace, because the preview landing redraws the
+  tab after a click and a row rebuilt from the archive's own answer wrote a size
+  the user had switched off (rc12). Nothing
   in the tab writes the setting.
 
   The tab's work runs on the engine's own promises and on the host's own `then`.

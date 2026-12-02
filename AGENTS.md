@@ -82,6 +82,12 @@ The contract:
    `setAlbumGuidAsync` or `setArtistGuidAsync`. Covers are written per selected
    track — the album-wide cover API is never called — so a selection outside the
    library gets its art in its own file and nowhere else.
+
+   A size sent to the folder only saves a file and embeds nothing. The `Cover`
+   added for `saveToFileFolder` holds the temp file's bytes, so it is taken back
+   off the track before the commit — a folder-only size left in the tag is
+   exactly what rc12 shipped — and a track that will not give it back is not
+   committed at all.
 4. **The setting belongs to the configuration page.** `lovesMBzCoverArt` is read
    by the engine and the tab and written by `config.js` alone. A name typed in
    the tab applies to that window's press and is gone with it.

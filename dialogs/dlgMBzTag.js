@@ -25,10 +25,10 @@ localRequirejs('mbzMbgid');
  * carries its channel separately, so a test build names it there.
  */
 var ADDON_VERSION = '0.9.0';
-var BUILD_CHANNEL = 'rc12';   // '' for a release build
+var BUILD_CHANNEL = 'rc13';   // '' for a release build
 
 /* Filled in by tools/build-mmip.js; empty when the dialog runs from source. */
-var BUILD_TIME = '2026-12-02 17:43';
+var BUILD_TIME = '2026-12-02 21:11';
 
 /* Restored whenever a release finally loads, so an error note does not linger. */
 var DEFAULT_NOTE = _('Nothing is written until Apply. Closing the window writes nothing.');
@@ -2249,6 +2249,9 @@ function init(params) {
         libraryLine: '',
         libraryHasFront: false,
         replace: false,
+        // This press's answer to "a file of that name is already there":
+        // kept under another name, or replaced. Never stored.
+        overwrite: false,
         preloaded: {},
         previewFile: '',
         result: '',
@@ -2366,6 +2369,20 @@ function init(params) {
         var input = box.querySelector ? box.querySelector('input') : null;
 
         return !!(input && input.checked);
+    }
+
+    /** Puts a host or plain checkbox back to off, whichever the row got. */
+    function coverUncheck(box) {
+        if (!box) return;
+
+        if (box.controlClass) {
+            box.controlClass.checked = false;
+            return;
+        }
+
+        var input = box.querySelector ? box.querySelector('input') : null;
+
+        if (input) input.checked = false;
     }
 
     /** The picker's short line: the folder's own name, not the whole path. */
@@ -2565,6 +2582,9 @@ function init(params) {
         folderLine.style.overflow = 'hidden';
         folderLine.style.whiteSpace = 'nowrap';
         folderLine.style.textOverflow = 'ellipsis';
+        var overwriteRow = makeNode('div', 'flex row mbzCoverReplace mbzHidden', 'coverOverwriteRow');
+        var overwriteBox = coverCheckbox(false);
+        var overwriteLabel = makeNode('label', '', '', _('Replace a file of that name already in the album folder'));
         var nameNote = makeNode('div', 'mbzNote mbzCoverNameNote', 'coverNameNote',
             _('These names apply to this window; set them for every album in Tools \u2192 Addons \u2192 Loves MBz \u2192 Configure.'));
         var replaceRow = makeNode('div', 'flex row mbzCoverReplace mbzHidden', 'coverReplaceRow');
@@ -2588,7 +2608,12 @@ function init(params) {
         previewText.appendChild(sourceLine);
         previewText.appendChild(scopeLine);
         previewRow.appendChild(previewText);
+        // Without the tick MediaMonkey keeps the file that is there and writes
+        // this one beside it as `folder_2.jpg`.
+        overwriteLabel.title = _('Without this tick, a file of that name is kept and the new one is written under another name (folder_2.jpg).');
         folderRow.appendChild(folderLine);
+        overwriteRow.appendChild(overwriteBox);
+        overwriteRow.appendChild(overwriteLabel);
         replaceRow.appendChild(replaceBox);
         replaceRow.appendChild(replaceLabel);
         actions.appendChild(button);
@@ -2599,6 +2624,7 @@ function init(params) {
         panel.appendChild(previewRow);
         panel.appendChild(table);
         panel.appendChild(folderRow);
+        panel.appendChild(overwriteRow);
         panel.appendChild(nameNote);
         panel.appendChild(replaceRow);
         panel.appendChild(actions);
@@ -2615,6 +2641,9 @@ function init(params) {
         UI.coverRows = body;
         UI.coverFolderRow = folderRow;
         UI.coverFolderLine = folderLine;
+        UI.coverOverwriteRow = overwriteRow;
+        UI.coverOverwriteBox = overwriteBox;
+        UI.coverOverwriteLabel = overwriteLabel;
         UI.coverReplaceRow = replaceRow;
         UI.coverReplaceBox = replaceBox;
         UI.coverReplaceLabel = replaceLabel;
@@ -2627,6 +2656,9 @@ function init(params) {
         window.localListen(retry, 'click', function () { refreshCoverAsync(); });
         window.localListen(replaceBox, 'click', function () {
             cover.replace = coverChecked(replaceBox);
+        });
+        window.localListen(overwriteBox, 'click', function () {
+            cover.overwrite = coverChecked(overwriteBox);
         });
         return panel;
     }
@@ -2686,6 +2718,14 @@ function init(params) {
     function renderCoverRows() {
         if (!UI.coverRows) return;
 
+        // A redraw must not lose a tick. The rows are built from the choices as
+        // the archive read them, and the preview landing redraws the tab a
+        // moment later: read what the rows on screen say before they are thrown
+        // away, or an unticked size comes back ticked and writes (0.9.0-rc12).
+        cover.choices.forEach(function (choice) {
+            if (choice.box) choice.ticked = coverChecked(choice.box);
+        });
+
         UI.coverRows.textContent = '';
 
         cover.choices.forEach(function (choice) {
@@ -2719,6 +2759,13 @@ function init(params) {
 
             var tickCell = document.createElement('td');
             var box = coverCheckbox(!!choice.ticked);
+
+            // The tick belongs to the choice, not only to the control: the host
+            // toggles its own checkbox, and the redraw that follows a preview
+            // reads `choice.ticked` to put the row back as the user left it.
+            window.localListen(box, 'click', function () {
+                choice.ticked = !choice.ticked;
+            });
 
             tickCell.appendChild(box);
             row.appendChild(tickCell);
@@ -2785,6 +2832,7 @@ function init(params) {
         if (!ready) {
             if (UI.coverHeading) UI.coverHeading.textContent = '';
             if (UI.coverFolderRow) show(UI.coverFolderRow, false);
+            if (UI.coverOverwriteRow) show(UI.coverOverwriteRow, false);
             return;
         }
 
@@ -2805,6 +2853,7 @@ function init(params) {
             return choice.where === 'folder' || choice.where === 'both';
         });
         show(UI.coverFolderRow, toFolder);
+        show(UI.coverOverwriteRow, toFolder);
 
         if (toFolder && UI.coverFolderLine) {
             drawCoverFolderLine();
@@ -3042,13 +3091,9 @@ function init(params) {
             cover.folders = proposal.folders;
             cover.folderTotal = proposal.total;
             cover.replace = false;
-            if (UI.coverReplaceBox) {
-                if (UI.coverReplaceBox.controlClass) UI.coverReplaceBox.controlClass.checked = false;
-                else {
-                    var input = UI.coverReplaceBox.querySelector && UI.coverReplaceBox.querySelector('input');
-                    if (input) input.checked = false;
-                }
-            }
+            coverUncheck(UI.coverReplaceBox);
+            cover.overwrite = false;
+            coverUncheck(UI.coverOverwriteBox);
 
             setCoverMessage(described.front
                 ? sprintf(_('%s approved images, with a front cover.'), described.count)
@@ -3153,6 +3198,10 @@ function init(params) {
                 }
             }
 
+            if (choice.overwrite && choice.written) {
+                parts.push(_('The file of that name in the album folder was replaced.'));
+            }
+
             if (choice.wroteSize && choice.wroteSize !== choice.size) {
                 parts.push(sprintf(_('%s was not available, so %s was written.'),
                     choice.size + ' px',
@@ -3211,6 +3260,7 @@ function init(params) {
             tracks: tracks,
             folder: coverFolderValue(),
             replace: cover.replace,
+            overwrite: cover.overwrite,
             preloaded: cover.preloaded
         };
         var choices = rows.map(function (choice) {

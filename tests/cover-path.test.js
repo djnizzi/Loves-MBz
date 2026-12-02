@@ -73,8 +73,20 @@ assert.strictEqual(typeof mbzFetch.enqueueAsync, 'function', 'the queue must be 
 assert.strictEqual(typeof mbzFetch.awaitSlotAsync, 'function', 'the spacing must be exported');
 assert.match(mbzFetch.userAgent, /LovesMBz/, 'the User-Agent must be exported');
 assert.match(artCode, /fetch\.enqueueAsync\(/, 'the archive request must join the queue');
-assert.match(artCode, /saveToFileFolder\(path, result\.name, true\)/,
+assert.match(artCode, /saveToFileFolder\(path, result\.name, !overwrite\)/,
     'the folder write takes a track path: the host reads the folder from it');
+assert.match(artCode, /var overwrite = !!\(plan && plan\.overwrite\)/,
+    'and only replaces a file of that name when the tab was told to');
+
+// A folder-only size must save a file and embed nothing: the cover added for
+// `saveToFileFolder` is the temp file's bytes, and the commit that follows
+// would put them in the tag (0.9.0-rc12).
+assert.match(artCode, /async function dropCoverAsync\(track, cover\)[\s\S]{0,700}?list\.removeAsync\(cover\)/,
+    'the cover added for a folder save is taken back off the track');
+assert.match(artCode, /if \(!wantsTag\) \{\s*if \(!\(await dropCoverAsync\(track, folderCover\)\)\)/,
+    'a folder-only size drops it before the commit');
+assert.match(artCode, /cover-stuck/,
+    'and a track that will not give it back is not committed at all');
 assert.doesNotMatch(artCode, /saveToFileFolder\(folder,/,
     'a folder there would be saved in that folder\'s parent (0.9.0-rc6)');
 assert.match(artCode, /fetch\.awaitSlotAsync\(/, 'the archive request must take a slot');
@@ -574,6 +586,20 @@ assert.match(dialogCode, /node\.mbzValue = folders\[current\]\.path/,
 assert.match(dialogCode, /function coverFolderValue\(\)[\s\S]{0,220}?node\.mbzValue/,
     'and the write reads it back from there');
 assert.match(dialogCode, /mbzOnPick/, 'a pick redraws the folder line it changed');
+
+// A tick is the user's answer, not the archive's: the preview landing redraws
+// the rows, and a row that came back ticked wrote a size that was switched off.
+assert.match(dialogCode, /cover\.choices\.forEach\(function \(choice\) \{\s*if \(choice\.box\) choice\.ticked = coverChecked\(choice\.box\)/,
+    'a redraw keeps the ticks the rows were showing');
+assert.match(dialogCode, /window\.localListen\(box, 'click', function \(\) \{\s*choice\.ticked = !choice\.ticked/,
+    'and a click records the tick on the choice');
+
+// The file already in the folder is kept under another name unless the tab is
+// told to replace it.
+assert.match(dialogCode, /Replace a file of that name already in the album folder/, 'the tab offers the overwrite tick');
+assert.match(dialogCode, /cover\.overwrite = coverChecked\(overwriteBox\)/, 'which is this press\'s answer');
+assert.match(dialogCode, /overwrite: cover\.overwrite/, 'and is handed to the write');
+assert.match(dialogCode, /show\(UI\.coverOverwriteRow, toFolder\)/, 'shown only when a size writes a file');
 assert.match(configSource, /var COVER_WHERE = \['off', 'tag', 'folder', 'both'\]/,
     'the configuration page accepts a size that goes to both places');
 assert.match(configSource, /value: 'both', text: phrase\('Into the tag and the album folder'\)/,
@@ -658,9 +684,11 @@ function fakeCover(storage) {
         move2TagAsync: async function () { this.moved = true; this.coverStorage = 0; },
         savedTo: '',
         savedFrom: '',
+        checked: null,
         // The host takes a track path and saves beside it, returning the file.
-        saveToFileFolder: async function (trackPath, name) {
+        saveToFileFolder: async function (trackPath, name, checkExistence) {
             this.savedFrom = trackPath;
+            this.checked = checkExistence;
             this.savedTo = String(trackPath).replace(/[\\/][^\\/]*$/, '\\' + name);
             return this.savedTo;
         }
@@ -668,20 +696,39 @@ function fakeCover(storage) {
 }
 
 function fakeTrack(file, covers) {
-    return {
+    const track = {
         path: file,
         covers: covers || [],
         added: [],
+        removed: [],
         commits: 0,
-        loadCoverListAsync: async function () { return this.covers; },
+        // The host's CoverList removes by the object it was given.
+        loadCoverListAsync: async function () {
+            const list = this.covers;
+
+            if (!list.removeAsync) {
+                list.removeAsync = async function (cover) {
+                    const at = this.indexOf(cover);
+                    if (at < 0) return 0;
+                    this.splice(at, 1);
+                    track.removed.push(cover);
+                    return 1;
+                };
+            }
+
+            return list;
+        },
         addCoverAsync: async function (coverFile) {
-            const cover = fakeCover(coverFile === 'C:\\Temp\\cover1.jpg' ? 1 : 1);
+            const cover = fakeCover(1);
             cover.source = coverFile;
             this.added.push(cover);
+            this.covers.push(cover);
             return cover;
         },
         commitAsync: async function () { this.commits++; }
     };
+
+    return track;
 }
 
 const artIndex = art.parseIndex({ images: [{
@@ -844,6 +891,32 @@ const artIndex = art.parseIndex({ images: [{
         'and the file is written beside that track');
     assert.strictEqual(folderTracks[1].added[0].source, 'C:\\Music\\A\\cover.jpg',
         'the second track points at the one file');
+
+    // A folder-only size embeds nothing: the bytes added for the save are the
+    // temp file's, and they are taken back off the track before the commit.
+    assert.strictEqual(folderTracks[0].removed.length, 1,
+        'the cover added for the folder save is removed again');
+    assert.strictEqual(folderTracks[0].removed[0], folderTracks[0].added[0],
+        'the bytes that were added are the ones removed');
+    assert.ok(folderTracks[0].covers.indexOf(folderTracks[0].added[0]) === -1,
+        'so the track no longer holds them when it commits');
+    assert.strictEqual(folderTracks[0].added[1].source, 'C:\\Music\\A\\cover.jpg',
+        'the anchor points at the saved file like every other track');
+    assert.strictEqual(folderTracks[0].added[0].checked, true,
+        'and an existing file of that name is kept, not replaced');
+
+    // The overwrite tick asks the host to replace the file instead of writing
+    // `folder_2.jpg` beside it.
+    const replaceFile = [fakeTrack('C:\\Music\\A\\20.mp3')];
+    const overwriteRun = await art.applyCoverAsync(
+        { index: artIndex, tracks: replaceFile, folder: 'C:\\Music\\A', overwrite: true },
+        [{ size: '500', where: 'folder', name: 'folder' }]
+    );
+
+    assert.strictEqual(replaceFile[0].added[0].checked, false,
+        'the overwrite tick passes checkExistence false, so folder.jpg is replaced');
+    assert.strictEqual(overwriteRun.choices[0].overwrite, true, 'and the report says the file was replaced');
+    assert.strictEqual(overwriteRun.choices[0].name, 'folder.jpg');
 
     // A chosen folder that is not the first track's: the save is anchored on a
     // track that sits in it, so that is the folder the host writes into.
