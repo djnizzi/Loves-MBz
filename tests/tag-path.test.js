@@ -513,6 +513,9 @@ assert.match(dialogCode, /createElement\('style'\)/, 'a page older than the scri
 assert.match(dialogCode, /function pinWorkingStyle/, 'the ring must be styled inline, like the italics');
 assert.match(dialogCode, /set\('border', '3px solid/, 'the ring must draw its own border inline');
 assert.match(dialogCode, /function startSpin/, 'the ring must turn from script as well');
+assert.match(dialogCode,
+    /spinTimer = setInterval\(function \(\) \{\s*if \(window\._cleanUpCalled\) \{\s*stopSpin\(\);\s*return;/,
+    'a ring left turning at close stops itself instead of reaching into a dead page');
 assert.match(dialogCode, /setProperty\('transform', 'rotate\(/, 'the script spin must rotate the ring');
 assert.match(dialogCode, /setProperty\('cursor', 'progress'/, 'the window must show a busy cursor');
 

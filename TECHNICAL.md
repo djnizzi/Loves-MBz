@@ -748,7 +748,12 @@ path. `mbzFetch.js` supplies the queue (`enqueueAsync`), the spacing
   cover is kept unless `plan.replace`. Two folder sizes that resolve to one file
   name write the first and refuse the second, by name. Failures are collected
   per track and per size, and the window reports them in one line per
-  destination. Temp files are deleted when the window closes; the file fetched
+  destination. Temp files are deleted on the window's next open, never from the
+  close itself — a host call while MediaMonkey tears the page down (`unload`)
+  raised *Invalid pointer operation* on the main window at the next library
+  action in rc9, so `cleanUpWindow` only lists them and `sweepCoverTemps`
+  deletes them once there is a live host to answer. A ring still turning at the
+  close stops in its own tick; the file fetched
   for the preview is passed back as `plan.preloaded`, so it is the file the
   write uses.
 - **The tab.** `buildCoverPanel` draws the panel in the window from the page's

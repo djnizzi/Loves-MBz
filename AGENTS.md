@@ -95,8 +95,16 @@ The contract:
 6. **Nothing is replaced by default.** A track with a front cover is kept unless
    the tab's replace tick is set, and that tick is never stored.
 7. **The bytes are never kept.** A size is downloaded into `getTempFilePathAsync`
-   and deleted when the window closes; the preview's file is the file the write
-   uses.
+   and deleted on the window's next open; the preview's file is the file the
+   write uses. The close only lists what is left — see the next rule.
+8. **The close calls no host object.** `window.closeWindow`, `deleteFileAsync`
+   and every other host API are for a window that is alive. Calling one from the
+   page's `unload` handler raised *Application throw an exception: Invalid
+   pointer operation* on the main window at the next library action (0.9.0-rc9).
+   `cleanUpWindow` steps the ring, clears the page's state and hands the temp
+   files to `sweepCoverTemps`, which deletes them when the window opens again;
+   nothing else may run from `unload`. Timers check `window._cleanUpCalled`
+   before they touch the page.
 
 ## Run the guards
 

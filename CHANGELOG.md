@@ -39,6 +39,14 @@ size goes is yours to decide.
   one level up. The file is now saved from a track that sits in the chosen
   folder — the other selected tracks point at that one file — and the path they
   get uses the separator the folder does.
+- **Closing the window touches no host object.** Using the window and then
+  switching album raised *Application throw an exception: Invalid pointer
+  operation* in MediaMonkey. The page's `unload` handler was deleting its temp
+  files through `app.utils.deleteFileAsync` while the host was tearing the
+  window down. The close now only steps the ring and lists what is left, and
+  the files are deleted when the window opens again, with a live host to
+  answer; a ring still turning stops in its own tick instead of reaching into a
+  page that is gone.
 - **The cover tab sits third, before Tags vs. Library.** The two changed
   places: artwork is what the window's own button writes, so it reads beside
   **Fields to write**, and the strip of library buttons closes the window. The

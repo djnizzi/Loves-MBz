@@ -25,10 +25,10 @@ localRequirejs('mbzMbgid');
  * carries its channel separately, so a test build names it there.
  */
 var ADDON_VERSION = '0.9.0';
-var BUILD_CHANNEL = 'rc9';   // '' for a release build
+var BUILD_CHANNEL = 'rc10';   // '' for a release build
 
 /* Filled in by tools/build-mmip.js; empty when the dialog runs from source. */
-var BUILD_TIME = '2026-12-02 13:04';
+var BUILD_TIME = '2026-12-02 13:11';
 
 /* Restored whenever a release finally loads, so an error note does not linger. */
 var DEFAULT_NOTE = _('Nothing is written until Apply. Closing the window writes nothing.');
@@ -556,6 +556,13 @@ function init(params) {
         spinAngle = 0;
 
         spinTimer = setInterval(function () {
+            // A ring still turning when the window goes must not keep reaching
+            // for a page MediaMonkey has torn down.
+            if (window._cleanUpCalled) {
+                stopSpin();
+                return;
+            }
+
             spinAngle = (spinAngle + 30) % 360;
 
             for (var i = 0; i < spinElements.length; i++) {
@@ -1077,6 +1084,8 @@ function init(params) {
     /* The renders fill their tables synchronously; this runs right after. */
     function scheduleTableSync() {
         var run = function () {
+            if (window._cleanUpCalled) return;
+
             syncTables();
             // The render that asked for this has just built its cells, so the
             // reasons and notes it added are pinned here, after the DOM exists.
@@ -2270,20 +2279,63 @@ function init(params) {
     function deleteTempFile(file) {
         try {
             if (typeof app !== 'undefined' && app.utils && typeof app.utils.deleteFileAsync === 'function') {
-                app.utils.deleteFileAsync(file);
+                var done = app.utils.deleteFileAsync(file);
+
+                // A file that is already gone is not a failure to report: the
+                // host's rejection must not reach its unhandled-promise box.
+                if (done && typeof done.then === 'function') done.then(function () {}, function () {});
             }
         } catch (e) {
             // nothing to report: the file is in the system temp folder
         }
     }
 
-    function cleanupCoverTemps() {
-        var files = coverTempFiles.slice();
+    /** Deletes a temp file now and drops it from the list the close keeps. */
+    function forgetTempFile(file) {
+        var at = coverTempFiles.indexOf(file);
+
+        if (at >= 0) coverTempFiles.splice(at, 1);
+
+        deleteTempFile(file);
+    }
+
+    /**
+     * The files an earlier open still held, deleted now that the host answers.
+     * They are listed on the page's own `window`, which MediaMonkey keeps
+     * between opens, because the close itself is no place to call the host.
+     */
+    function sweepCoverTemps() {
+        if (typeof window === 'undefined') return;
+
+        var left = window._mbzCoverTempSweep || [];
+
+        if (!left.length) return;
+
+        window._mbzCoverTempSweep = [];
+        left.forEach(deleteTempFile);
+    }
+
+    /**
+     * The window is going away. **Nothing here calls the host.**
+     *
+     * `deleteFileAsync` at unload ran while MediaMonkey was tearing the window
+     * down, and the next action in the library — switching album, in rc9 —
+     * raised *Application throw an exception: Invalid pointer operation*. So
+     * the ring is stepped, the page's bookkeeping is cleared, and the temp
+     * files the tab still holds are only listed: `sweepCoverTemps` deletes them
+     * on the next open, when there is a host to answer.
+     */
+    function cleanUpWindow() {
+        stopSpin(null);
+        syncWorkingCursor(false);
+
+        if (typeof window !== 'undefined' && coverTempFiles.length) {
+            window._mbzCoverTempSweep = (window._mbzCoverTempSweep || []).concat(coverTempFiles);
+        }
 
         coverTempFiles = [];
         cover.preloaded = {};
         cover.previewFile = '';
-        files.forEach(deleteTempFile);
     }
 
     /** A host checkbox, or a plain one when the host will not make it. */
@@ -2899,7 +2951,7 @@ function init(params) {
     }
 
     function cleanupCoverPreview() {
-        if (cover.previewFile) deleteTempFile(cover.previewFile);
+        if (cover.previewFile) forgetTempFile(cover.previewFile);
 
         cover.previewFile = '';
         cover.preloaded = {};
@@ -3330,7 +3382,11 @@ function init(params) {
      * count is read once that handler has finished rather than beside it.
      */
     function schedulePending() {
-        setTimeout(updatePending, 0);
+        setTimeout(function () {
+            if (window._cleanUpCalled) return;
+
+            updatePending();
+        }, 0);
     }
 
     /* ---------------------------------------------------------------- *
@@ -4922,11 +4978,13 @@ function init(params) {
     if (UI.btnPrevTrack) window.localListen(UI.btnPrevTrack, 'click', previousTrack);
     if (UI.btnNextTrack) window.localListen(UI.btnNextTrack, 'click', nextTrack);
 
-    // Everything the tab downloaded is deleted with the window: the bytes are
-    // never kept, only the file the preview and the write shared.
+    // Everything the tab downloaded is listed at close and deleted on the next
+    // open: the bytes are never kept, only the file the preview and the write
+    // shared. The close itself touches no host object — see `cleanUpWindow`.
     if (typeof window.addEventListener === 'function') {
-        window.addEventListener('unload', cleanupCoverTemps);
+        window.addEventListener('unload', cleanUpWindow);
     }
 
+    sweepCoverTemps();
     start();
 }

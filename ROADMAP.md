@@ -929,8 +929,10 @@ rather than leaving the reader to discover it on the next album. Nothing in the
 tab writes `lovesMBzCoverArt`, and the guard fails if it starts to.
 
 The preview is not a second download: the file fetched for it is the file a
-write of the same size uses, and every download is deleted when the window
-closes.
+write of the same size uses, and every download is deleted on the window's next
+open. The close itself calls no host object — a `deleteFileAsync` from the
+page's `unload` handler raised *Invalid pointer operation* on the main window at
+the next library action (rc9).
 
 The tab always says something: no artwork reported, artwork with no front, a
 size the archive does not have, the archive unreachable (with **Try again** in
@@ -1012,7 +1014,7 @@ selected files are two entries with their counts, exactly as for an album.
   shared main-window cache under `covers`, with the same 30-minute life and a
   cap of 8, and `CACHE_VERSION` moves to 2 so an older store is emptied rather
   than read. Image bytes are never held: a size is downloaded into a temp file,
-  used, and deleted when the window closes. Caching megabytes in the session
+  used, and deleted on the window's next open. Caching megabytes in the session
   store or in `%TEMP%` would need an eviction policy this add-on has no place
   for.
 - **A failed archive request never blocks the tags.** The release, the fields
@@ -1081,7 +1083,7 @@ selected files are two entries with their counts, exactly as for an album.
 
 ### Checklist
 
-Built as `0.9.0-rc9` on 2026-12-02; the MediaMonkey checks at the end of this
+Built as `0.9.0-rc10` on 2026-12-02; the MediaMonkey checks at the end of this
 list are still open.
 
 - [x] `mbzArt.js`: index, image choice, size fallback, the setting, the download
@@ -1108,7 +1110,8 @@ list are still open.
       the folder is proposed from their own paths, and the album and artist rows
       are untouched.
 - [x] The preview file is reused by the write, and temp files are deleted when
-      the window closes and when another release is loaded.
+      another release is loaded and on the window's next open; the close calls
+      no host object, and a ring left turning stops in its own tick.
 - [x] The configuration page's Cover art group: four sizes, a destination and a
       name each, `data-covers`, and nothing saved when the list fails to draw.
 - [x] The configuration page's controls: the checkbox asked for in a `try` with

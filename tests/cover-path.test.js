@@ -556,8 +556,23 @@ assert.match(dialogCode, /art\.coverSizes\(\)/, 'the setting decides which sizes
 assert.match(dialogCode, /art\.proposeFolder\(/, 'the folder is proposed from the selection');
 assert.match(dialogCode, /art\.applyCoverAsync\(/, 'artwork is written by the engine');
 assert.match(dialogCode, /preloaded: cover\.preloaded/, 'the preview\'s download is the write\'s download');
-assert.match(dialogCode, /addEventListener\('unload', cleanupCoverTemps\)/,
-    'the temp files are deleted with the window');
+// The close calls no host object: `deleteFileAsync` at unload ran while
+// MediaMonkey was tearing the window down, and the next library action raised
+// "Application throw an exception: Invalid pointer operation" (0.9.0-rc9).
+assert.match(dialogCode, /addEventListener\('unload', cleanUpWindow\)/,
+    'the close is heard on the page itself');
+assert.match(dialogCode, /function cleanUpWindow\(\)[\s\S]{0,400}?stopSpin\(null\)/,
+    'the close steps the ring');
+assert.doesNotMatch(dialogCode, /function cleanUpWindow\(\)[\s\S]{0,700}?deleteTempFile/,
+    'and makes no host call while the window is being torn down');
+assert.doesNotMatch(dialogCode, /cleanupCoverTemps/,
+    'the unload-time delete is gone');
+assert.match(dialogCode, /function sweepCoverTemps\(\)[\s\S]{0,500}?left\.forEach\(deleteTempFile\)/,
+    'the files are deleted on the next open, when the host answers');
+assert.match(dialogCode, /sweepCoverTemps\(\);\s*start\(\);/,
+    'swept before the window reads anything');
+assert.match(dialogCode, /function deleteTempFile[\s\S]{0,600}?done\.then\(function \(\) \{\}, function \(\) \{\}\)/,
+    'a failed delete is swallowed, never raised in the host box');
 
 // The tab runs on the engine's own promises and on the host's own `then`:
 // `window.localPromise` adopts what it is given through MediaMonkey's promise
