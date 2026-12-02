@@ -328,10 +328,8 @@ assert.match(configSource, /this\.drawCovers\(doc, coverHost, coverTable\(host\)
 assert.doesNotMatch(stripComments(configSource), /mbzConfigNote|Each size is written once per album/,
     'the group carries no helper text');
 assert.match(configSource, /function dressControl/, 'and dresses its own controls');
-assert.match(configSource, /node\.appendChild\(dressControl\(select\)\)/,
-    'the destination select included');
 assert.match(configSource, /node\.appendChild\(dressControl\(input\)\)/,
-    'and the name field');
+    'the name field included');
 assert.doesNotMatch(stripComments(configSource), /applyCoverAsync|addCoverAsync|commitAsync/,
     'the configuration page must not write artwork');
 
@@ -366,6 +364,8 @@ function fakeConfigNode(tag) {
         checked: false,
         setAttribute(name, value) { this.attrs[name] = value; },
         getAttribute(name) { return this.attrs[name]; },
+        addEventListener() {},
+        removeEventListener() {},
         appendChild(child) { this.children.push(child); return child; },
         querySelector(selector) {
             const wanted = String(selector || '').replace(/^[^a-z]*/i, '').toLowerCase();
@@ -409,18 +409,11 @@ const configInfo = global.window.configInfo;
 assert.ok(configInfo && typeof configInfo.load === 'function' && typeof configInfo.save === 'function',
     'the page defines window.configInfo with load and save');
 
-// The destination is the host's skinned Dropdown where the window makes one
-// and the page's own select where it will not, so both shapes are read here.
-const WHERE_BY_INDEX = ['off', 'tag', 'folder'];
-const coverRowSelect = (row) => row.where.querySelector('select');
+// The destination is the page's own dropdown, which keeps the chosen value on
+// the node; the name is a plain text field.
 const coverRowInput = (row) => row.name.querySelector('input');
-const setCoverValue = (row, where) => {
-    if (row.where.controlClass) row.where.controlClass.selectedIndex = WHERE_BY_INDEX.indexOf(where);
-    else coverRowSelect(row).value = where;
-};
-const coverRowValue = (row) => (row.where.controlClass
-    ? WHERE_BY_INDEX[row.where.controlClass.selectedIndex]
-    : (coverRowSelect(row) ? coverRowSelect(row).value : ''));
+const setCoverValue = (row, where) => { row.where.mbzValue = where; };
+const coverRowValue = (row) => row.where.mbzValue || '';
 const coverRowName = (row) => (coverRowInput(row) ? coverRowInput(row).value : '');
 
 configInfo.load(configPanel, {});
@@ -465,44 +458,32 @@ assert.strictEqual(savedCovers.sizes['1200'].name, 'art');
 assert.strictEqual(typeof configSettings.lovesMBzCoverArt, 'string',
     'the setting is JSON text: the host hands an object back as undefined');
 
-// The destination asks for the host's skinned dropdown — its popup is the one
-// the skin draws, a native select's list is the browser's — with the page's own
-// select behind it for a window that will not make one.
-assert.match(configSource, /setAttribute\('data-control-class', 'Dropdown'\)/,
-    'the destination asks for the host\'s skinned dropdown, as the window does');
-assert.match(configSource, /return plainDropdown\(doc, options, value\)/,
-    'and falls back to the page\'s own select');
+// The destination is the page's own dropdown: the Addons panel does not carry
+// the host's `Dropdown`, and a native select's list is the browser's to draw.
+assert.doesNotMatch(stripComments(configSource), /createElement\('select'\)/,
+    'the page draws no native select');
+assert.match(configSource, /node\.mbzValue = options\[current\]\.value/,
+    'the chosen destination lives on the node, which save reads');
+assert.match(configSource, /mbzConfigPickList/, 'and the list is the page\'s own');
 
 delete configSettings.lovesMBzCoverArt;
 
 configInfo.load(configPanel, {});
 
 assert.strictEqual(configInfo.covers.length, 4, 'the cover rows draw');
-assert.ok(configInfo.covers.every((row) => row.where.controlClass), 'on the host\'s dropdown');
 
-// A window that will not make it still gets a usable destination.
-const realInitialize = global.initializeControl;
+const popupRow = configInfo.covers.find((row) => row.key === '1200');
 
-global.initializeControl = (node) => {
-    const kind = node.attrs && node.attrs['data-control-class'];
-    if (kind === 'Dropdown') throw new Error('no such control: ' + kind);
-    node.controlClass = { checked: false };
-};
+assert.strictEqual(popupRow.where.mbzValue, 'off', 'each row starts on its stored destination');
+assert.strictEqual(popupRow.where.children.length, 2, 'with a value and a list under it');
+assert.ok(coverRowInput(popupRow), 'and a text field for the name');
 
-configInfo.load(configPanel, {});
-global.initializeControl = realInitialize;
-
-const plainRow = configInfo.covers.find((row) => row.key === '1200');
-
-assert.ok(coverRowSelect(plainRow) && coverRowInput(plainRow),
-    'the page\'s own select and field stand in for a window that refuses them');
-
-coverRowSelect(plainRow).value = 'folder';
-coverRowInput(plainRow).value = 'art';
+popupRow.where.mbzValue = 'folder';
+coverRowInput(popupRow).value = 'art';
 configInfo.save();
 
 assert.strictEqual(art.readCoverSetting().sizes['1200'].where, 'folder',
-    'save reads the select the page drew');
+    'save reads the destination the reader picked');
 assert.strictEqual(art.readCoverSetting().sizes['1200'].name, 'art',
     'and the field beside it');
 

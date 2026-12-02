@@ -352,78 +352,130 @@
     }
 
     /**
-     * The destination dropdown: the host's skinned `Dropdown` where this window
-     * makes one, the page's own select where it will not.
+     * The destination dropdown, drawn by the page.
      *
-     * The skinned control is what the Tag from MusicBrainz window uses — its
-     * popup is drawn by the skin, while a native select's list is drawn by the
-     * browser and cannot be themed at all. The Addons panel is a different
-     * window, so the control is asked for inside a `try` and the page's own
-     * select stands in when it will not come or will not take its items.
+     * The Addons panel carries the host's `Checkbox` but not its `Dropdown`,
+     * and a native select's list is drawn by the browser — white panel, blue
+     * row, nothing a stylesheet can reach. So this is the window's dropdown
+     * made here: the value with a chevron, and a list of the choices under it
+     * in the skin's own colours. The chosen value lives on the node, which is
+     * what `save` reads.
      */
     function dropdown(doc, options, value) {
         var node = doc.createElement('div');
-        var at = 0;
-        var control = null;
+        var button = doc.createElement('div');
+        var chevron = doc.createElement('span');
+        var list = doc.createElement('div');
+        var current = 0;
+        var open = false;
 
         options.forEach(function (option, index) {
-            if (option.value === value) at = index;
+            if (option.value === value) current = index;
         });
 
-        node.setAttribute('data-control-class', 'Dropdown');
+        node.className = 'mbzConfigPick';
+        node.mbzValue = options[current].value;
 
-        control = hostControl(node);
+        button.className = 'mbzConfigPickValue';
+        button.style.cursor = 'pointer';
+        button.style.padding = '1px 2px';
+        button.style.borderBottom = '1px solid rgba(128, 128, 128, 0.55)';
+        button.style.whiteSpace = 'nowrap';
+        button.style.overflow = 'hidden';
+        button.textContent = options[current].text;
 
-        if (control) {
-            try {
-                control.items = options.map(function (option) { return option.text; });
-                control.selectedIndex = at;
+        chevron.className = 'mbzConfigPickArrow';
+        chevron.textContent = '\u25be';
+        chevron.style.float = 'right';
+        chevron.style.marginLeft = '6px';
+        chevron.style.opacity = '0.8';
+        button.appendChild(chevron);
 
-                return node;
-            } catch (e) {
-                // not a dropdown this window can fill: the plain one stands in
-            }
+        list.className = 'mbzConfigPickList';
+        list.style.display = 'none';
+        list.style.position = 'fixed';
+        list.style.zIndex = '1000';
+        list.style.padding = '2px 0';
+        list.style.background = 'var(--backgroundColor, #3c3c3c)';
+        list.style.border = '1px solid rgba(128, 128, 128, 0.6)';
+        list.style.borderRadius = '3px';
+        list.style.boxShadow = '0 6px 16px rgba(0, 0, 0, 0.45)';
+
+        options.forEach(function (option, index) {
+            var item = doc.createElement('div');
+
+            item.className = 'mbzConfigPickItem';
+            item.textContent = option.text;
+            item.style.padding = '3px 10px';
+            item.style.cursor = 'pointer';
+            item.style.whiteSpace = 'nowrap';
+            if (index === current) item.style.background = 'rgba(128, 128, 128, 0.28)';
+
+            item.addEventListener('click', function (event) {
+                if (event && event.stopPropagation) event.stopPropagation();
+
+                current = index;
+                node.mbzValue = option.value;
+                button.textContent = option.text;
+                button.appendChild(chevron);
+                close();
+            });
+
+            list.appendChild(item);
+        });
+
+        function place() {
+            if (typeof button.getBoundingClientRect !== 'function') return;
+
+            var rect = button.getBoundingClientRect();
+
+            list.style.minWidth = Math.max(rect.width || 0, 140) + 'px';
+            list.style.left = rect.left + 'px';
+            list.style.top = (rect.bottom + 2) + 'px';
         }
 
-        return plainDropdown(doc, options, value);
-    }
+        function close() {
+            if (!open) return;
 
-    /** The page's own dropdown: a plain select, dressed like the window's. */
-    function plainDropdown(doc, options, value) {
-        var node = doc.createElement('div');
-        var at = 0;
-        var select = doc.createElement('select');
+            open = false;
+            list.style.display = 'none';
+            if (doc.removeEventListener) doc.removeEventListener('click', outside, true);
+            if (doc.removeEventListener) doc.removeEventListener('keydown', escape, true);
+        }
 
-        options.forEach(function (option, index) {
-            if (option.value === value) at = index;
+        function outside() {
+            close();
+        }
 
-            var item = doc.createElement('option');
+        function escape(event) {
+            if (event && event.key === 'Escape') close();
+        }
 
-            item.value = option.value;
-            item.textContent = option.text;
-            select.appendChild(item);
+        button.addEventListener('click', function (event) {
+            if (event && event.stopPropagation) event.stopPropagation();
+
+            if (open) {
+                close();
+                return;
+            }
+
+            place();
+            open = true;
+            list.style.display = 'block';
+            if (doc.addEventListener) doc.addEventListener('click', outside, true);
+            if (doc.addEventListener) doc.addEventListener('keydown', escape, true);
         });
 
-        select.selectedIndex = at;
-        select.value = options.length ? options[at].value : '';
-
-        node.appendChild(dressControl(select));
+        node.appendChild(button);
+        node.appendChild(list);
 
         return node;
     }
 
     function dropdownValue(node) {
         var options = coverOptions();
-        var control = node && node.controlClass;
-        var select = node && node.querySelector ? node.querySelector('select') : null;
 
-        if (select && select.value) return select.value;
-
-        if (control) {
-            var at = parseInt(control.selectedIndex, 10);
-
-            if (at >= 0 && at < options.length) return options[at].value;
-        }
+        if (node && node.mbzValue) return node.mbzValue;
 
         return options[0].value;
     }

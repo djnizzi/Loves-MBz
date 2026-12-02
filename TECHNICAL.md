@@ -405,20 +405,19 @@ heading.
   staging would not narrow that — the page would still run in the host's dialog
   — and it would make Cancel claim to undo work it had already saved.
 
-  The Addons panel is not the dialog, and it carries only some of the host's
-  controls. A control it will not make costs that control its skin, not the page
-  its list: every host control is asked for inside one guarded helper, with a
-  plain one behind it. The destination row therefore asks for the host's
-  `Dropdown`, whose popup the skin draws — a native select's list is the
-  browser's and cannot be themed — and falls back to the page's own select when
-  the panel will not make one or will not take its items. The name is the page's
-  own text field, and the rows are divs rather than a table, because rc2 and rc3
-  lost the whole group on the host's controls and table. The group has its own
-  container, so a group that fails names the failure, and what the host refused,
-  in its own place and leaves the field list above it alone. The plain select
-  and field are dressed with the skin's own text colour and one rule under each,
-  because the panel paints a bare `select` as a white box with nothing readable
-  in it; the skinned control brings its own look. A
+  The Addons panel is not the dialog: it carries the host's `Checkbox`, but not
+  its `Dropdown`, and a control it will not make costs that control its skin,
+  not the page its list. The checkbox is asked for inside one guarded helper
+  with a plain one behind it; the destination is the page's own dropdown, a
+  value line with a chevron and a list of the choices under it, because a
+  native select's list is drawn by the browser — white panel, blue row, nothing
+  a stylesheet can reach. The name is the page's own text field, and the rows
+  are divs rather than a table, because rc2 and rc3 lost the whole group on the
+  host's controls and table. The group has its own container, so a group that
+  fails names the failure, and what the host refused, in its own place and
+  leaves the field list above it alone. The page's field and list carry the
+  skin's own text colour, one rule under the value line and a bordered panel for
+  the list, because the panel paints a bare control white. A
   list that cannot be read or drawn at all still says so on the panel, and
   `save` writes only the two toolbar switches before returning, because an empty
   list is a real answer and must never be produced by a failure. The guards
