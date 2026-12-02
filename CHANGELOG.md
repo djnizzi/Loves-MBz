@@ -28,6 +28,11 @@ size goes is yours to decide.
   the group there). The group also has its own container, so one that fails
   says why, and what the host refused, in its own place and leaves the field
   list above it standing.
+- **The Cover art group reads like the rest of the add-on.** Its italic
+  explanation is gone, and its destination and name controls are dressed the
+  way the window's fields are — no fill, the skin's own text colour, one rule
+  under each — because the Addons panel paints a bare `select` as a white box
+  whose text you cannot read.
 - **A fourth tab: Cover art.** It draws the cover, names what the library
   already has (*Library: 1 front cover, 600×600, in the tag*), and offers a row
   per size the configuration leaves on: where it goes, the file name it will be

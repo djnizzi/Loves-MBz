@@ -312,6 +312,46 @@
     }
 
     /**
+     * The page's own control, dressed like the window's.
+     *
+     * The Addons panel's skin paints a bare `select` as a white box with text
+     * the skin's own colour, which is nothing you can read. The Tag from
+     * MusicBrainz window's fields are a rule under the text and no fill, so the
+     * page pins that look here; `!important` because the host applies its skin
+     * sheet after this page's rules.
+     */
+    function dressControl(node) {
+        var looks = {
+            'background-color': 'transparent',
+            'background-image': 'none',
+            'color': 'inherit',
+            'border': '0',
+            'border-bottom': '1px solid rgba(128, 128, 128, 0.55)',
+            'border-radius': '0',
+            'box-shadow': 'none',
+            'font-family': 'inherit',
+            'font-size': 'inherit',
+            'padding': '1px 2px',
+            'margin': '0',
+            'height': 'auto',
+            'line-height': 'inherit',
+            'vertical-align': 'middle',
+            'width': '100%',
+            'min-width': '0'
+        };
+
+        Object.keys(looks).forEach(function (property) {
+            try {
+                node.style.setProperty(property, looks[property], 'important');
+            } catch (e) {
+                node.style[property] = looks[property];
+            }
+        });
+
+        return node;
+    }
+
+    /**
      * The page's own dropdown: a plain select, drawn here.
      *
      * The host's skinned `Dropdown` is the dialog's control. The Addons panel
@@ -338,7 +378,7 @@
         select.selectedIndex = at;
         select.value = options.length ? options[at].value : '';
 
-        node.appendChild(select);
+        node.appendChild(dressControl(select));
 
         return node;
     }
@@ -357,7 +397,7 @@
 
         input.type = 'text';
         input.value = value;
-        node.appendChild(input);
+        node.appendChild(dressControl(input));
 
         return node;
     }
@@ -609,7 +649,6 @@
             var box = group(doc, phrase('Cover art'));
             var head = doc.createElement('div');
             var rows = doc.createElement('div');
-            var note = doc.createElement('div');
             var status = doc.createElement('div');
 
             // Divs, not a table: the Addons panel rendered the rows of a table
@@ -667,15 +706,9 @@
                 });
             });
 
-            note.className = 'mbzConfigNote';
-            note.style.opacity = '0.75';
-            note.style.fontStyle = 'italic';
-            note.textContent = phrase('Each size is written once per album. Two sizes into the tag means two front images in every file; two folder sizes with the same name share one file, and the window then writes only the first. Replacing a cover the files already have is a tick in the window, never a setting.');
-
             status.className = 'mbzConfigError';
             status.style.color = '#d9534f';
 
-            box.appendChild(note);
             box.appendChild(head);
             box.appendChild(rows);
             box.appendChild(status);

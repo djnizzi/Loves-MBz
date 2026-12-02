@@ -322,6 +322,16 @@ assert.doesNotMatch(stripComments(configSource),
     'and never called bare');
 assert.match(configSource, /this\.drawCovers\(doc, coverHost, coverTable\(host\)\)/,
     'the cover group draws in its own container');
+
+// The group explains itself in the window, not on the settings page, and its
+// controls carry the window's look: the panel paints a bare select white.
+assert.doesNotMatch(stripComments(configSource), /mbzConfigNote|Each size is written once per album/,
+    'the group carries no helper text');
+assert.match(configSource, /function dressControl/, 'and dresses its own controls');
+assert.match(configSource, /node\.appendChild\(dressControl\(select\)\)/,
+    'the destination select included');
+assert.match(configSource, /node\.appendChild\(dressControl\(input\)\)/,
+    'and the name field');
 assert.doesNotMatch(stripComments(configSource), /applyCoverAsync|addCoverAsync|commitAsync/,
     'the configuration page must not write artwork');
 
