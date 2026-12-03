@@ -738,31 +738,27 @@ path. `mbzFetch.js` supplies the queue (`enqueueAsync`), the spacing
   `data-covers`, so the page carries no list of its own.
 - **The write.** `applyCoverAsync(plan, choices)` downloads each size once per
   call (`utils.web.getURLContentAsync` into `getTempFilePathAsync()`, with our
-  `User-Agent`), so no image bytes pass through the dialog's JavaScript. Into
+  `User-Agent`), so no image bytes pass through the dialog's JavaScript. Every
+  download is bounded (`boundedAsync`: 60 s, 180 s for the original), because
+  `getURLContentAsync` has no timeout of its own and a stalled transfer left the
+  tab on its ring with nothing said (rc15). Into
   the tag: `track.addCoverAsync(file)`, then `move2TagAsync()` when the host's
   global image location put it in the folder, then `commitAsync()`. Into the
-  folder: `saveToFileFolder(trackPath, name, !plan.overwrite)` — the host takes
-  the folder from the track's path, so the file is saved from a track that sits
-  in the chosen folder (a folder passed there lands in that folder's parent,
-  which is what rc6 did), and the other selected tracks point at that one file.
-  `checkExistence` true keeps a file of that name and writes this one as
-  `folder_2.jpg`, and passing false did not replace it on the host either (rc13).
-  So the cover tab's **Replace a file of that name already in the album folder**
-  tick deletes that folder's own file first (`app.filesystem.fileExistsAsync`,
-  `deleteFileAsync`) and the save finds the name free; a file that will not go is
-  refused as `file-locked` before any track is written, and the report names the
-  path `saveToFileFolder` returned rather than the name it was asked for. The
-  `Cover` added for the save holds
-  the temp file's bytes, so it is taken back off the track (`CoverList.removeAsync`)
-  straight after the save — without that the commit wrote those bytes into the
-  tag, which is what rc12 did — and a folder-only size touches no track at all:
-  no cover is added to any track's list and nothing is committed, so its tags
-  are left as they were (rc14 pointed the tracks at the saved file, and every
-  folder-only size came back in the tag). A track that will not give the cover
-  back is reported and nothing is committed for it. `both`
-  is the two halves of one size: every track gets the tag copy and the anchor
-  saves the one file, from the same download — a format that cannot hold an
-  image keeps the folder half and is counted once in `skippedFormat`.
+  folder: `utils.web.getURLContentAsync(url, { filePath })` straight into
+  `joinPath(folder, name)` — no `Cover` is made, so no track's cover list is
+  touched and nothing is committed. `saveToFileFolder` was the only other way to
+  make a file and it needs a `Cover`, which is a track's list: rc12 wrote those
+  bytes into the tag on the commit that followed, rc14 pointed every track at the
+  saved file, and the add → save → take-it-back-off round trip stalled the second
+  size of a press (rc15). A file of that name already in the folder is kept and
+  the image is written beside it, under the next free name the add-on counts
+  (`cover_2.jpg`) with `app.filesystem.fileExistsAsync`; the cover tab's
+  **Replace a file of that name already in the album folder** tick deletes that
+  file first (`deleteFileAsync`), and a file that will not go is refused as
+  `file-locked` before anything is downloaded. `both`
+  is the two halves of one size, from that one download: every track gets the tag
+  copy read from the file in the folder — a format that cannot hold an image
+  keeps the folder half and is counted once in `skippedFormat`.
   `canFileStoreImages` false (WAV, some APE) is
   reported as skipped and never written somewhere else. A track with a front
   cover is kept unless `plan.replace`. Two folder sizes that resolve to one file

@@ -964,26 +964,24 @@ result line; neither runs the other's work.
    with `commitAsync()`. A format that cannot hold an image
    (`utils.canFileStoreImages(path)` is false — WAV, some APE) is reported as
    skipped for that destination; it is never quietly written somewhere else.
-3. **Into the folder:** the cover is placed with
-   `cover.saveToFileFolder(trackPath, name, true)` — the host reads the folder
-   from the track's path, so the save is anchored on a track that sits in the
-   folder the tab proposed (or the one picked there), and given a folder it
-   writes in that folder's parent (0.9.0-rc6). The file carries that size's own
-   name, and no track is touched: the file is the whole write, so no track's
-   cover list is given a row for it and nothing is committed (rc14 did give
-   them a row, and both folder sizes came back in every tag).
+3. **Into the folder:** the image is downloaded straight into the file the size
+   names — `getURLContentAsync` with the album folder's own path — so no
+   `Cover` is made, no track's cover list is given a row and nothing is
+   committed (rc14 gave them a row, and both folder sizes came back in every
+   tag). `saveToFileFolder` was the old way and it needs a `Cover`; the add →
+   save → take-it-back-off sequence it forced also stalled the second size of a
+   press, which left the window on its spinner and the 1200 unwritten (rc15).
    Two folder sizes that resolve to the same file name: the first is written,
-   the second is refused and both are named. The cover object the save needs is
-   added to a track's list and taken back off it straight after the save; a
-   track that will not give it back is reported and nothing is committed for it.
+   the second is refused and both are named. Every download is bounded, so a
+   transfer that stops answering is a sentence in the status line.
 4. **Nothing is replaced by default.** A track whose cover list already holds a
    front cover is skipped and counted unless the replace tick is set — the same
    rule as the field table's "already matches" rows. A file of that name already
-   in the album folder is kept too — the host writes `folder_2.jpg` beside it —
-   unless the tab's own overwrite tick is set, which deletes the file of that
-   name before the save (`checkExistence` false alone still wrote
-   `folder_2.jpg` — rc13) and refuses the size when the file will not go; that
-   tick, like the replace tick, is never stored.
+   in the album folder is kept too — the new one is written beside it as
+   `cover_2.jpg`, numbered by the add-on, which is also the name the report
+   gives — unless the tab's own overwrite tick is set, which deletes the file of
+   that name before the download and refuses the size when the file will not go;
+   that tick, like the replace tick, is never stored.
 5. **Per track, per size, failures kept apart**, like `applySelectionAsync`: one
    unreadable file is reported and the rest still commit. The status line is one
    sentence per destination:
@@ -1094,7 +1092,7 @@ selected files are two entries with their counts, exactly as for an album.
 
 ### Checklist
 
-Built as `0.9.0-rc15` on 2026-12-03; the MediaMonkey checks at the end of this
+Built as `0.9.0-rc16` on 2026-12-03; the MediaMonkey checks at the end of this
 list are still open.
 
 - [x] `mbzArt.js`: index, image choice, size fallback, the setting, the download
@@ -1106,17 +1104,20 @@ list are still open.
 - [x] A size can go to both places: one download, the tag copy on every track
       and one file beside them, with the folder half kept for a format that
       cannot hold an image.
-- [x] A size sent to the folder only saves a file: the cover added for
-      `saveToFileFolder` is removed straight away and no track is committed, so
-      nothing reaches the tag and no track's cover list is touched — pointing
-      them at the saved file put both folder sizes in every tag (rc14).
+- [x] A size sent to the folder only saves a file: the image is downloaded
+      straight into the album folder, so no `Cover` is made, no track's cover
+      list is touched and nothing is committed — pointing them at the saved file
+      put both folder sizes in every tag (rc14), and the `Cover` the old save
+      needed stalled the second size of a press (rc15).
+- [x] Every image download is bounded: a transfer that stops answering is
+      reported for that size instead of leaving the window on its ring.
 - [x] A tick is the user's answer: a redraw after the preview lands reads the
       rows on screen first, so an unticked size stays unwritten.
 - [x] **Replace a file of that name already in the album folder**: off by
       default, never stored, and the file of that name is deleted before the
-      save — `checkExistence` false alone still wrote `folder_2.jpg` — so the
-      name set for the size replaces `folder.jpg` instead of landing beside it,
-      and a file that will not go is refused before anything is written.
+      download — so the name set for the size replaces `folder.jpg` instead of
+      landing beside it as `cover_2.jpg`, and a file that will not go is refused
+      before anything is written.
 - [x] The cover tab sits third, before **Tags vs. Library**, on the host's strip
       and on the drawn bar, and the panels follow the same order so an
       installed page and a fresh one hand over the same four.

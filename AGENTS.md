@@ -71,9 +71,10 @@ each its own button.
 
 The contract:
 
-1. **One writer.** `mbzArt.applyCoverAsync` is the only code that adds, moves,
-   saves or commits a cover. Nothing else calls `addCoverAsync`,
-   `move2TagAsync`, `saveToFileFolder` or `applyCovers2AlbumAsync`.
+1. **One writer.** `mbzArt.applyCoverAsync` is the only code that adds, moves
+   or commits a cover. Nothing else calls `addCoverAsync`, `move2TagAsync` or
+   `applyCovers2AlbumAsync`, and nothing calls `saveToFileFolder` at all: a size
+   sent to the folder is a download into that folder, not a cover on a track.
 2. **Its own button.** **Save cover art** calls it. **Apply** never writes
    artwork, and `saveCoverArt` never calls `applySelectionAsync`; neither runs
    the other's work or reports the other's failure.
@@ -84,12 +85,13 @@ The contract:
    library gets its art in its own file and nowhere else.
 
    A size sent to the folder only saves a file and embeds nothing: no track's
-   cover list is touched and no track is committed. The `Cover` added for
-   `saveToFileFolder` holds the temp file's bytes, so it is taken back off the
-   track straight away — a folder-only size left in the tag is exactly what
-   rc12 shipped — and pointing the tracks at the saved file instead put an
-   artwork record in the tag, which is what rc14 shipped. A track that will not
-   give the cover back is reported and nothing is committed for it.
+   cover list is touched and no track is committed. The image is downloaded
+   straight into the file the size names, with the album folder's own path, so
+   no `Cover` is made at all — a `Cover` belongs to a track's list, and every
+   way of getting one for `saveToFileFolder` put its bytes in that track's tag
+   (rc12), or an artwork record on every track (rc14). That add → save →
+   take-it-back-off sequence also stalled the second size of a press, which is
+   what rc15 shipped. No code adds a cover unless it is going into a tag.
 4. **The setting belongs to the configuration page.** `lovesMBzCoverArt` is read
    by the engine and the tab and written by `config.js` alone. A name typed in
    the tab applies to that window's press and is gone with it.
@@ -102,13 +104,17 @@ The contract:
    release-group ID behind it.
 6. **Nothing is replaced by default.** A track with a front cover is kept unless
    the tab's replace tick is set, and that tick is never stored. A file of that
-   name in the album folder is kept too — the host writes `folder_2.jpg` beside
-   it — unless the tab's overwrite tick is set, which deletes that file before
-   the save (the host's own `checkExistence` false did not replace it, rc13) and
-   refuses the size when the file will not go.
-7. **The bytes are never kept.** A size is downloaded into `getTempFilePathAsync`
-   and deleted on the window's next open; the preview's file is the file the
-   write uses. The close only lists what is left — see the next rule.
+   name in the album folder is kept too — the new one is written beside it as
+   `cover_2.jpg`, numbered by the add-on itself and named that way in the report
+   — unless the tab's overwrite tick is set, which deletes that file before the
+   download and refuses the size when the file will not go.
+7. **The bytes are never kept.** A size for the tag is downloaded into
+   `getTempFilePathAsync` and deleted on the window's next open; the preview's
+   file is the file the write uses. A folder size is downloaded into the album
+   folder, which is the file it was asked for. Every download is bounded
+   (`boundedAsync`), so a transfer that stops answering is a sentence in the
+   status line rather than a ring that turns for ever. The close only lists what
+   is left — see the next rule.
 8. **The close calls no host object.** `window.closeWindow`, `deleteFileAsync`
    and every other host API are for a window that is alive. Calling one from the
    page's `unload` handler raised *Application throw an exception: Invalid

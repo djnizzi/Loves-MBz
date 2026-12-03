@@ -11,6 +11,20 @@ release has artwork; the images themselves come from a second host, with its own
 URLs, its own failures and its own storage model in MediaMonkey — and where each
 size goes is yours to decide.
 
+- **A folder size is a download into the folder, not a cover on a track.** 500
+  and 1200 both set to **Into the album folder** saved the first file and then
+  left the window on "Writing the cover art..." with the ring turning, and the
+  1200 never landed. The folder half built its file with `saveToFileFolder`,
+  which needs a `Cover` — and a `Cover` is a track's cover list: add it, save
+  it, take it back off again. The second size waited on that host round trip
+  and never came back. The image is now downloaded straight into the file the
+  size names, so no track is asked for a cover and there is nothing to take
+  back off. A file that is already there is kept and the new one is written
+  beside it as `cover_2.jpg`, a name the add-on counts itself and reports.
+- **A download that stops answering says so.** `getURLContentAsync` has no
+  timeout of its own, so a stalled transfer held the window on its spinner with
+  nothing written and nothing said. Every image download is bounded now: the
+  size that missed is reported, and the next one is still written.
 - **A file-only size leaves the tags alone.** 500 and 1200 both set to **Into
   the album folder** wrote the two files and also put an artwork record in the
   tag of every selected track: the anchor was pointed at the saved file once the
@@ -19,27 +33,24 @@ size goes is yours to decide.
   only. A folder-only size now saves its file and touches no track at all — no
   cover added, nothing committed — and a track that already has a front cover
   still gets the file, since the "kept" rule is about the tag.
-- **A size sent to the folder stays out of the tag.** The folder half needs a
-  `Cover` object, and the only way to get one is `addCoverAsync`, which puts the
-  temp file's bytes in that track's list; the commit that followed wrote them
-  into the tag too, so 500 set to **Into the album folder** arrived in the tag of
-  the anchor track beside the 1200 that did go there. The cover is now taken back
-  off the track before the commit, the anchor points at the saved file like every
-  other track, and a track that will not give it back is not committed at all.
+- **A size sent to the folder stays out of the tag.** A folder save used to
+  need a `Cover` object, and the only way to get one was `addCoverAsync`, which
+  put the temp file's bytes in that track's list; the commit that followed wrote
+  them into the tag too (rc12). The cover was then taken back off the track
+  before the commit (rc15), and now no cover is made at all.
 - **A tick stays ticked, or stays unticked.** The rows are drawn from the
   archive's answer and the preview landing redraws them a moment later, so a
   size unticked in that window came back ticked and was written. The redraw reads
   the rows that are on screen before it replaces them, and a click records the
   tick on the choice itself.
-- **A file already in the folder can be replaced.** MediaMonkey keeps it and
-  writes the new one as `folder_2.jpg`, and its `checkExistence` argument does
-  not change that: false landed as `folder_2.jpg` too (rc13). The cover tab's
-  **Replace a file of that name already in the album folder**, off by default and
-  never stored, now deletes the file of that name before the save, so the name
-  set for the size is the file that ends up there. A file that will not go — open
-  in another program — is refused before any track is written instead of being
-  reported as replaced, and the status line names the file the host actually
-  wrote, not the one it was asked for.
+- **A file already in the folder can be replaced.** A folder size leaves a file
+  that is already there alone: the new image is written beside it as
+  `cover_2.jpg`, a name the add-on counts itself, so the report and the disk
+  agree. The cover tab's **Replace a file of that name already in the album
+  folder**, off by default and never stored, deletes the file of that name first,
+  so the name set for the size is the file that ends up there. A file that will
+  not go — open in another program — is refused before anything is downloaded
+  instead of being reported as replaced.
 - **The folder picker is the window's own dropdown.** With more than one
   folder in the selection the cover tab asked the host for its `Dropdown`
   control, and MediaMonkey painted a bare white box under the row — no folder
@@ -72,11 +83,10 @@ size goes is yours to decide.
   — because the Addons panel does not carry the host's `Dropdown`, and a native
   select's list is drawn by the browser (white panel, blue row) and cannot be
   themed. The name is the page's own field, dressed with the same rule under it.
-- **The folder write lands in the album folder.** `saveToFileFolder` takes a
-  track path and saves beside it; rc6 handed it the folder, so MediaMonkey saved
-  one level up. The file is now saved from a track that sits in the chosen
-  folder — the other selected tracks point at that one file — and the path they
-  get uses the separator the folder does.
+- **The folder write lands in the album folder.** rc6 handed the folder itself
+  to the host's own save, and MediaMonkey saved one level up. A folder size is
+  downloaded into the album folder now, as the name set for it, and the path
+  uses the separator the folder does.
 - **A size can go to both places.** A fourth destination, **Into the tag and
   the album folder**, downloads the size once and writes it twice: the tag copy
   on every selected track, and one file — `folder.jpg`, or the name set for it —

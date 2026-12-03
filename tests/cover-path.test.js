@@ -73,42 +73,44 @@ assert.strictEqual(typeof mbzFetch.enqueueAsync, 'function', 'the queue must be 
 assert.strictEqual(typeof mbzFetch.awaitSlotAsync, 'function', 'the spacing must be exported');
 assert.match(mbzFetch.userAgent, /LovesMBz/, 'the User-Agent must be exported');
 assert.match(artCode, /fetch\.enqueueAsync\(/, 'the archive request must join the queue');
-assert.match(artCode, /saveToFileFolder\(path, result\.name, !overwrite\)/,
-    'the folder write takes a track path: the host reads the folder from it');
 assert.match(artCode, /var overwrite = !!\(plan && plan\.overwrite\)/,
     'and only replaces a file of that name when the tab was told to');
 
-// A folder-only size must save a file and embed nothing: the cover added for
-// `saveToFileFolder` is the temp file's bytes, and the commit that follows
-// would put them in the tag (0.9.0-rc12).
-assert.match(artCode, /async function dropCoverAsync\(track, cover\)[\s\S]{0,700}?list\.removeAsync\(cover\)/,
-    'the cover added for a folder save is taken back off the track');
-assert.match(artCode, /if \(!\(await dropCoverAsync\(track, folderCover\)\)\) \{\s*throw makeError\([\s\S]{0,90}?cover-stuck/,
-    'the cover added for the save is dropped before anything commits');
-assert.match(artCode, /cover-stuck/,
-    'and a track that will not give it back is not committed at all');
-
-// A folder-only size is a file and nothing else: pointing the track at the
-// folder's file put an artwork record in the tag for every size, folder-only
-// or not (0.9.0-rc14).
-assert.match(artCode, /if \(!wantsTag\) \{\s*result\.written\+\+;\s*continue;/,
+// A folder size is a download into the album folder, never a cover on a track:
+// `saveToFileFolder` needs a `Cover`, a `Cover` belongs to a track's list, and
+// every way of getting one for it wrote the image into that track's tag
+// (0.9.0-rc12, rc14). The add → save → take-it-back-off sequence also stalled
+// the second size of a press, leaving the window on "Writing the cover art..."
+// with the 1200 unwritten (0.9.0-rc15).
+assert.doesNotMatch(artCode, /saveToFileFolder/,
+    'a folder size never borrows the host cover API');
+assert.doesNotMatch(artCode, /dropCoverAsync|cover-stuck/,
+    'and no cover is added only to be taken back off');
+assert.match(artCode, /async function saveFileAsync[\s\S]{0,2400}?downloadIntoAsync\(url, place\.path, sizeKey\)/,
+    'the image is downloaded straight into the file the size names');
+assert.match(artCode, /if \(!wantsTag\) \{\s*result\.written = 1;\s*continue;/,
     'a folder-only size touches no track and commits nothing');
-assert.doesNotMatch(artCode, /addCoverAsync\(savedPath\)/,
-    'the saved file is never put on a track list');
 
 // `checkExistence` false did not replace either: the host still wrote
 // `folder_2.jpg` beside `folder.jpg` (0.9.0-rc13). The file of that name goes
-// before the save, and only ever the album folder's own path.
+// before the download when the tick says replace, and a file that is kept is
+// counted here, so the report names what is really on disk.
 assert.match(artCode, /async function removeFileAsync\(path\)[\s\S]{0,1200}?fs\.deleteFileAsync\(path\)/,
     'the file a save would replace is deleted first');
-assert.match(artCode, /var cleared = await removeFileAsync\(joinPath\(folder, result\.name\)\)/,
+assert.match(artCode, /var cleared = await removeFileAsync\(target\)/,
     'and it is the album folder path for that size, never a track');
 assert.match(artCode, /if \(cleared\.existed && !cleared\.removed\)[\s\S]{0,300}?file-locked/,
     'a file that will not go is refused, not written beside');
-assert.match(artCode, /if \(landed\) result\.name = landed/,
-    'the report names the file the host actually wrote');
-assert.doesNotMatch(artCode, /saveToFileFolder\(folder,/,
-    'a folder there would be saved in that folder\'s parent (0.9.0-rc6)');
+assert.match(artCode, /if \(at > 0\) return name\.slice\(0, at\) \+ '_' \+ copy/,
+    'a file that is kept leaves the new one as `name_2`');
+assert.match(artCode, /result\.name = saved\.name/,
+    'and the report names the file that is on disk');
+
+// A download that stops answering must not leave the ring turning for ever.
+assert.match(artCode, /function boundedAsync\(work, ms, message\)/,
+    'the host download is bounded');
+assert.match(artCode, /boundedAsync\(utils\.web\.getURLContentAsync\(url, \{/,
+    'a stalled image is a sentence in the status line, not a spinner');
 assert.match(artCode, /fetch\.awaitSlotAsync\(/, 'the archive request must take a slot');
 
 /* -------------------------------------------------------------------------- *
@@ -691,7 +693,13 @@ global.app.utils = {
         return 'C:\\Temp\\cover' + tempFiles + '.jpg';
     },
     web: {
-        getURLContentAsync: async (url, options) => { downloads.push({ url, file: options.filePath }); }
+        getURLContentAsync: async (url, options) => {
+            downloads.push({ url, file: options.filePath });
+
+            // A download into the album folder is a file there, as the host's
+            // own downloader leaves it.
+            if (/[\\/]Music[\\/]/.test(options.filePath)) folderFiles.add(options.filePath);
+        }
     },
     canFileStoreImages: (file) => !/\.wav$/i.test(String(file))
 };
@@ -719,28 +727,13 @@ function hostFilesystem(exists, remove) {
 
 global.app.filesystem = hostFilesystem();
 
+// A `Cover` never writes a file any more: the folder half is a download, so a
+// cover is only ever made for a tag.
 function fakeCover(storage) {
     return {
         coverStorage: storage,
         moved: false,
-        move2TagAsync: async function () { this.moved = true; this.coverStorage = 0; },
-        savedTo: '',
-        savedFrom: '',
-        checked: null,
-        // The host takes a track path and saves beside it, returning the file.
-        // A name already taken is kept, and the new file lands as `_2`.
-        saveToFileFolder: async function (trackPath, name, checkExistence) {
-            this.savedFrom = trackPath;
-            this.checked = checkExistence;
-
-            const target = String(trackPath).replace(/[\\/][^\\/]*$/, '\\' + name);
-
-            this.existedAtSave = folderFiles.has(target);
-            this.savedTo = this.existedAtSave ? target.replace(/(\.[^.]+)$/, '_2$1') : target;
-            folderFiles.add(this.savedTo);
-
-            return this.savedTo;
-        }
+        move2TagAsync: async function () { this.moved = true; this.coverStorage = 0; }
     };
 }
 
@@ -926,33 +919,26 @@ const artIndex = art.parseIndex({ images: [{
         ]
     );
 
-    assert.strictEqual(folderRun.choices[0].written, 2, 'the first name is written');
+    assert.strictEqual(folderRun.choices[0].written, 1, 'the first name is written, once');
     assert.strictEqual(folderRun.choices[1].refused, 'name-taken',
         'the second size with the same file name is refused, not overwritten');
     assert.strictEqual(folderRun.choices[1].written, 0);
 
-    // The file lands in the album folder, not its parent: the host is given a
-    // track path and takes the folder from it (`saveToFileFolder` given a folder
-    // saves one level up — 0.9.0-rc6).
-    assert.strictEqual(folderTracks[0].added[0].savedFrom, 'C:\\Music\\A\\05.mp3',
-        'the save is anchored on a track in the chosen folder');
-    assert.strictEqual(folderTracks[0].added[0].savedTo, 'C:\\Music\\A\\cover.jpg',
-        'and the file is written beside that track');
-    assert.strictEqual(folderTracks[0].added[0].checked, true,
-        'an existing file of that name is kept, not replaced');
+    // The file lands in the album folder: the image is downloaded into it, so
+    // no path is taken from a track and nothing can land in a parent folder
+    // (0.9.0-rc6).
+    assert.ok(downloads.some((entry) => entry.file === 'C:\\Music\\A\\cover.jpg'),
+        'the image is downloaded into the chosen folder');
+    assert.strictEqual(folderRun.choices[0].file, 'C:\\Music\\A\\cover.jpg');
+    assert.deepStrictEqual(folderRun.tempFiles, [],
+        'a folder-only size downloads into the folder, not a temp file');
 
-    // A folder-only size embeds nothing: the cover added for the save is the
-    // temp file's bytes and it is taken straight back off, and no track is
-    // pointed at the file either — that record was the tag write the tick was
-    // told not to make (0.9.0-rc15).
-    assert.strictEqual(folderTracks[0].removed.length, 1,
-        'the cover added for the folder save is removed again');
-    assert.strictEqual(folderTracks[0].removed[0], folderTracks[0].added[0],
-        'the bytes that were added are the ones removed');
-    assert.strictEqual(folderTracks[0].added.length, 1,
-        'and nothing else is added to the anchor');
+    // A folder-only size embeds nothing: no cover is made, no track is asked
+    // for one, and nothing is committed, so its tag is left as it was.
+    assert.deepStrictEqual(folderTracks[0].added, [],
+        'the anchor is never asked for a cover');
     assert.deepStrictEqual(folderTracks[1].added, [],
-        'the other track is never asked for a cover');
+        'and neither is the other track');
     assert.deepStrictEqual([folderTracks[0].covers.length, folderTracks[1].covers.length], [0, 0],
         'so no track holds a cover of its own');
     assert.deepStrictEqual([folderTracks[0].commits, folderTracks[1].commits], [0, 0],
@@ -968,9 +954,11 @@ const artIndex = art.parseIndex({ images: [{
 
     assert.strictEqual(folderOnlyCovered.choices[0].written, 1, 'the file is still written');
     assert.strictEqual(folderOnlyCovered.choices[0].kept, 0, 'and not counted as kept');
-    assert.strictEqual(alreadyCovered[0].added[0].savedTo, 'C:\\Music\\C\\front.jpg');
+    assert.strictEqual(folderOnlyCovered.choices[0].file, 'C:\\Music\\C\\front.jpg',
+        'the image is downloaded as the name set for the size');
     assert.strictEqual(alreadyCovered[0].covers.length, 1, 'its own cover is left alone');
     assert.strictEqual(alreadyCovered[0].covers[0].coverType, 0);
+    assert.deepStrictEqual(alreadyCovered[0].added, [], 'and it is never asked for another');
     assert.strictEqual(alreadyCovered[0].commits, 0, 'and the track is never committed');
 
     // Two sizes for the folder only, as the tab can ask for: two files, and
@@ -984,14 +972,15 @@ const artIndex = art.parseIndex({ images: [{
         ]
     );
 
-    assert.deepStrictEqual(twoRun.choices.map((choice) => choice.written), [2, 2],
-        'both sizes write');
+    assert.deepStrictEqual(twoRun.choices.map((choice) => choice.written), [1, 1],
+        'both sizes write, one file each');
     assert.deepStrictEqual(twoRun.choices.map((choice) => choice.name),
         ['cover-500.jpg', 'cover-1200.jpg'], 'and each names its own file');
-    assert.deepStrictEqual(twoSizes[0].added.map((cover) => cover.savedTo),
+    assert.deepStrictEqual(twoRun.choices.map((choice) => choice.file),
         ['C:\\Music\\A\\cover-500.jpg', 'C:\\Music\\A\\cover-1200.jpg'],
-        'one cover is added per save, and each saves its own file');
-    assert.strictEqual(twoSizes[0].removed.length, 2, 'both saves give their cover back');
+        'the second size is not lost behind the first');
+    assert.deepStrictEqual(twoSizes[0].added, [],
+        'no cover is added for either save');
     assert.strictEqual(twoSizes[0].covers.length, 0, 'so the track holds no cover afterwards');
     assert.strictEqual(twoSizes[0].commits, 0, 'and no tag is committed for either size');
     assert.deepStrictEqual(twoSizes[1].added, [],
@@ -1011,17 +1000,15 @@ const artIndex = art.parseIndex({ images: [{
 
     assert.deepStrictEqual(removedFiles, ['C:\\Music\\A\\folder.jpg'],
         'the file of that name is deleted before the save');
-    assert.strictEqual(replaceFile[0].added[0].existedAtSave, false,
-        'so the host finds the name free and writes folder.jpg');
-    assert.strictEqual(replaceFile[0].added[0].savedTo, 'C:\\Music\\A\\folder.jpg',
-        'and not folder_2.jpg');
-    assert.strictEqual(replaceFile[0].added[0].checked, false,
-        'the overwrite tick still passes checkExistence false');
+    assert.strictEqual(overwriteRun.choices[0].file, 'C:\\Music\\A\\folder.jpg',
+        'and the image is written as folder.jpg, not folder_2.jpg');
+    assert.deepStrictEqual(replaceFile[0].added, [], 'no track is asked for a cover');
     assert.strictEqual(overwriteRun.choices[0].replaced, true, 'the report says the file was replaced');
     assert.strictEqual(overwriteRun.choices[0].name, 'folder.jpg');
 
-    // A file that was kept, not replaced, is reported under the name the host
-    // wrote — the name it was asked for would have been a lie.
+    // A file that was kept, not replaced, is written beside it under the next
+    // free name, and reported under that name — the name it was asked for would
+    // have been a lie.
     folderFiles.add('C:\\Music\\A\\kept.jpg');
 
     const keptFile = [fakeTrack('C:\\Music\\A\\21.mp3')];
@@ -1030,13 +1017,14 @@ const artIndex = art.parseIndex({ images: [{
         [{ size: '500', where: 'folder', name: 'kept' }]
     );
 
-    assert.strictEqual(keptFile[0].added[0].savedTo, 'C:\\Music\\A\\kept_2.jpg');
+    assert.strictEqual(keptFileRun.choices[0].file, 'C:\\Music\\A\\kept_2.jpg');
     assert.strictEqual(keptFileRun.choices[0].name, 'kept_2.jpg',
         'the report names the file that is actually in the folder');
     assert.strictEqual(keptFileRun.choices[0].replaced, false, 'and nothing is called replaced');
+    assert.ok(folderFiles.has('C:\\Music\\A\\kept.jpg'), 'the file that was there is kept');
 
     // A file that will not go — open in another program — is refused before
-    // any track is written, rather than reported as replaced.
+    // anything is downloaded, rather than reported as replaced.
     folderFiles.add('C:\\Music\\A\\locked.jpg');
 
     const canDelete = global.app.filesystem;
@@ -1053,23 +1041,25 @@ const artIndex = art.parseIndex({ images: [{
     assert.strictEqual(lockedRun.choices[0].refused, 'file-locked', 'the size is refused');
     assert.match(lockedRun.choices[0].message, /could not be replaced/, 'with its own sentence');
     assert.strictEqual(lockedRun.choices[0].written, 0, 'and nothing is written beside it');
-    assert.strictEqual(locked[0].added.length, 0, 'the track is never asked for a cover');
+    assert.strictEqual(locked[0].added.length, 0, 'no track is asked for a cover');
+    assert.ok(!downloads.some((entry) => entry.file === 'C:\\Music\\A\\locked.jpg'),
+        'and nothing is downloaded over the file that would not go');
 
-    // A chosen folder that is not the first track's: the save is anchored on a
-    // track that sits in it, so that is the folder the host writes into.
+    // A chosen folder that is not the first track's: the file goes there, and
+    // no track is asked for a cover either way.
     const spread = [fakeTrack('C:\\Music\\A\\10.mp3'), fakeTrack('C:\\Music\\B\\11.mp3')];
     const spreadRun = await art.applyCoverAsync(
         { index: artIndex, tracks: spread, folder: 'C:\\Music\\B' },
         [{ size: '500', where: 'folder', name: 'front.jpg' }]
     );
 
-    assert.strictEqual(spreadRun.choices[0].written, 2, 'both tracks are written');
-    assert.strictEqual(spread[1].added[0].savedFrom, 'C:\\Music\\B\\11.mp3',
-        'from the track in the chosen folder');
-    assert.strictEqual(spread[1].added[0].savedTo, 'C:\\Music\\B\\front.jpg');
-    assert.deepStrictEqual(spread[0].added, [],
-        'and the track in the other folder is not touched: only the file is written');
-    assert.strictEqual(spread[0].commits, 0, 'nothing is committed for the folder-only size');
+    assert.strictEqual(spreadRun.choices[0].written, 1, 'the file is written once');
+    assert.strictEqual(spreadRun.choices[0].file, 'C:\\Music\\B\\front.jpg',
+        'into the folder the tab chose, whichever track sits in it');
+    assert.deepStrictEqual([spread[0].added, spread[1].added], [[], []],
+        'and no track is touched: only the file is written');
+    assert.deepStrictEqual([spread[0].commits, spread[1].commits], [0, 0],
+        'nothing is committed for the folder-only size');
 
     // One size, both places: the tag copy on every track and one file in the
     // album folder, from the one download.
@@ -1084,15 +1074,13 @@ const artIndex = art.parseIndex({ images: [{
     assert.strictEqual(bothRun.choices[0].where, 'both', 'the choice keeps its destination');
     assert.strictEqual(bothRun.choices[0].written, 2, 'both tracks are written');
     assert.strictEqual(bothRun.choices[0].name, 'folder.jpg', 'the file name is the one set for it');
-    assert.strictEqual(duo[0].added.length, 2, 'the first track saves the file and carries the tag copy');
-    assert.strictEqual(duo[0].added[0].savedTo, 'C:\\Music\\A\\folder.jpg',
-        'the file is saved beside the same tracks');
-    assert.strictEqual(duo[0].added[0].moved, false,
-        'and the copy added for the save is not the tag copy');
-    assert.deepStrictEqual(duo[0].removed, [duo[0].added[0]],
-        'it goes back off the track, so the tag holds one image, not two');
-    assert.strictEqual(duo[0].added[1].moved, true, 'the tag copy is moved into the tag');
-    assert.strictEqual(duo[1].added.length, 1, 'the other track gets the tag copy only, not a second file');
+    assert.strictEqual(duo[0].added.length, 1,
+        'the track carries the tag copy and nothing else');
+    assert.strictEqual(duo[0].added[0].source, 'C:\\Music\\A\\folder.jpg',
+        'from the one download, which went into the album folder');
+    assert.strictEqual(duo[0].added[0].moved, true, 'the tag copy is moved into the tag');
+    assert.deepStrictEqual(duo[0].removed, [], 'and nothing is taken back off the track');
+    assert.strictEqual(duo[1].added.length, 1, 'the other track gets the tag copy too');
     assert.strictEqual(duo[1].added[0].moved, true);
 
     // A stored `both` is read back as it was written.

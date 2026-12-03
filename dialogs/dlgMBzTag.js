@@ -25,10 +25,10 @@ localRequirejs('mbzMbgid');
  * carries its channel separately, so a test build names it there.
  */
 var ADDON_VERSION = '0.9.0';
-var BUILD_CHANNEL = 'rc15';   // '' for a release build
+var BUILD_CHANNEL = 'rc16';   // '' for a release build
 
 /* Filled in by tools/build-mmip.js; empty when the dialog runs from source. */
-var BUILD_TIME = '2026-12-03 14:21';
+var BUILD_TIME = '2026-12-03 17:59';
 
 /* Restored whenever a release finally loads, so an error note does not linger. */
 var DEFAULT_NOTE = _('Nothing is written until Apply. Closing the window writes nothing.');
@@ -2608,9 +2608,9 @@ function init(params) {
         previewText.appendChild(sourceLine);
         previewText.appendChild(scopeLine);
         previewRow.appendChild(previewText);
-        // Without the tick MediaMonkey keeps the file that is there and writes
-        // this one beside it as `folder_2.jpg`.
-        overwriteLabel.title = _('Without this tick, a file of that name is kept and the new one is written under another name (folder_2.jpg).');
+        // Without the tick the file that is there is kept and this one is
+        // written beside it as `cover_2.jpg`.
+        overwriteLabel.title = _('Without this tick, a file of that name is kept and the new one is written under another name (cover_2.jpg).');
         folderRow.appendChild(folderLine);
         overwriteRow.appendChild(overwriteBox);
         overwriteRow.appendChild(overwriteLabel);

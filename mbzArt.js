@@ -586,11 +586,59 @@
         return (typeof window !== 'undefined' && window.utils) || null;
     }
 
-    /** One download into a temp file. The bytes never enter the dialog. */
-    async function downloadAsync(url, timeoutMs) {
+    /*
+     * How long one image may take. 1200 is a few hundred kilobytes; the
+     * original can be several megabytes, so it gets its own allowance.
+     */
+    var IMAGE_TIMEOUT_MS = 60000;
+    var ORIGINAL_TIMEOUT_MS = 180000;
+
+    function imageTimeoutMs(sizeKey) {
+        return sizeKey === 'original' ? ORIGINAL_TIMEOUT_MS : IMAGE_TIMEOUT_MS;
+    }
+
+    /**
+     * The host's own promise, or our refusal when it never settles.
+     *
+     * `getURLContentAsync` has no timeout of its own: a transfer that stopped
+     * answering held the window on "Writing the cover art..." with the ring
+     * turning and nothing written (0.9.0-rc15). The work is left running; only
+     * the wait is bounded.
+     */
+    function boundedAsync(work, ms, message) {
+        return new Promise(function (resolve, reject) {
+            var settled = false;
+            var timer = setTimeout(function () {
+                if (settled) return;
+                settled = true;
+                reject(makeError(message, 'timeout'));
+            }, ms);
+
+            function finish(answer) {
+                return function (value) {
+                    if (settled) return;
+                    settled = true;
+                    clearTimeout(timer);
+                    answer(value);
+                };
+            }
+
+            try {
+                Promise.resolve(work).then(finish(resolve), finish(reject));
+            } catch (e) {
+                finish(reject)(e);
+            }
+        });
+    }
+
+    /**
+     * One download into a named file: a temp file, or the album folder's own.
+     * The bytes never enter the dialog either way.
+     */
+    async function downloadIntoAsync(url, file, sizeKey) {
         var utils = hostUtils();
-        if (!utils || !utils.web || typeof utils.web.getURLContentAsync !== 'function'
-            || typeof utils.getTempFilePathAsync !== 'function') {
+
+        if (!utils || !utils.web || typeof utils.web.getURLContentAsync !== 'function') {
             throw makeError(_('This MediaMonkey build cannot download artwork.'), 'no-download');
         }
 
@@ -598,15 +646,27 @@
             throw makeError(_('Cancelled.'), 'cancelled');
         }
 
+        await boundedAsync(utils.web.getURLContentAsync(url, {
+            filePath: file,
+            headers: { 'User-Agent': userAgent(), 'Accept': 'image/*' }
+        }), imageTimeoutMs(sizeKey),
+        _('The Cover Art Archive stopped sending the image, so nothing was written for this size.'));
+
+        return file;
+    }
+
+    /** One download into a temp file, for the tag half and the preview. */
+    async function downloadAsync(url, sizeKey) {
+        var utils = hostUtils();
+
+        if (!utils || typeof utils.getTempFilePathAsync !== 'function') {
+            throw makeError(_('This MediaMonkey build cannot download artwork.'), 'no-download');
+        }
+
         var file = await utils.getTempFilePathAsync();
         if (!file) throw makeError(_('MediaMonkey could not give the artwork a temp file.'), 'no-temp-file');
 
-        await utils.web.getURLContentAsync(url, {
-            filePath: file,
-            headers: { 'User-Agent': userAgent(), 'Accept': 'image/*' }
-        });
-
-        return file;
+        return downloadIntoAsync(url, file, sizeKey);
     }
 
     /**
@@ -627,7 +687,7 @@
             if (!url) continue;
 
             try {
-                var file = await downloadAsync(url);
+                var file = await downloadAsync(url, ladder[i]);
 
                 return {
                     file: file,
@@ -665,10 +725,10 @@
     /**
      * Removes the file a write is about to replace.
      *
-     * `saveToFileFolder`'s third argument is documented nowhere, and on the
-     * host false still wrote `folder_2.jpg` beside an existing `folder.jpg`
-     * (0.9.0-rc13). So the file of that name is deleted first and the save
-     * finds the name free: the tick means replaced, not renamed.
+     * The tab's overwrite tick is the only reason to delete: the file of that
+     * name goes before the image is downloaded, so the name set for the size is
+     * the file that ends up there, instead of a second file beside it
+     * (0.9.0-rc13).
      *
      * @returns {Promise<{existed: boolean, removed: boolean}>} whether a file
      *          of that name was there, and whether it is gone now
@@ -706,12 +766,60 @@
         return answer;
     }
 
-    /** The last part of a path: the file's own name. */
-    function nameOf(path) {
-        var text = String(path === undefined || path === null ? '' : path);
-        var at = Math.max(text.lastIndexOf('/'), text.lastIndexOf('\\'));
+    /** `cover.jpg` as `cover_2.jpg`: the next name beside a file that is kept. */
+    function numberedName(name, copy) {
+        var at = name.lastIndexOf('.');
 
-        return at < 0 ? text : text.slice(at + 1);
+        if (at > 0) return name.slice(0, at) + '_' + copy + name.slice(at);
+
+        return name + '_' + copy;
+    }
+
+    /**
+     * Where a folder size's file goes.
+     *
+     * The overwrite tick deletes the file of that name, so the name set for the
+     * size is the file that ends up there; without it the file that is there is
+     * kept and this one is written beside it, under the next free name. The
+     * numbering is counted here rather than left to the host, which wrote
+     * `folder_2.jpg` out of sight while the report named the file it was asked
+     * for (0.9.0-rc13).
+     *
+     * @returns {Promise<{path: string, name: string, replaced: boolean}>}
+     */
+    async function freePathAsync(folder, name, overwrite) {
+        var target = joinPath(folder, name);
+
+        if (overwrite) {
+            var cleared = await removeFileAsync(target);
+
+            if (cleared.existed && !cleared.removed) {
+                throw makeError(_('The file of that name in the album folder could not be replaced, so nothing was written. Close whatever is using it, or clear the replace tick to write beside it instead.'), 'file-locked');
+            }
+
+            return { path: target, name: name, replaced: cleared.existed && cleared.removed };
+        }
+
+        var fs = hostFilesystem();
+        if (!fs || typeof fs.fileExistsAsync !== 'function') {
+            return { path: target, name: name, replaced: false };
+        }
+
+        for (var copy = 1; copy <= 99; copy++) {
+            var candidate = copy === 1 ? name : numberedName(name, copy);
+            var path = joinPath(folder, candidate);
+            var exists = false;
+
+            try {
+                exists = (await fs.fileExistsAsync(path)) === true;
+            } catch (e) {
+                exists = false;
+            }
+
+            if (!exists) return { path: path, name: candidate, replaced: false };
+        }
+
+        throw makeError(_('The album folder already holds ninety-nine files of that name, so nothing was written. Set another file name for this size, or tick replace.'), 'name-taken');
     }
 
     function folderOf(path) {
@@ -827,39 +935,67 @@
     }
 
     /**
-     * Takes a cover back off a track's own list, before the commit.
+     * One size, into the album folder and nowhere else.
      *
-     * A folder save needs a `Cover` object, and the only way to get one is
-     * `track.addCoverAsync(file)`, which puts it in that track's list. Left
-     * there, the commit that follows writes those bytes into the tag as well —
-     * that is how a size sent to the folder only arrived in the tag on the
-     * anchor track (0.9.0-rc12). The list is the track's, so the host's own
-     * removal is the way back out.
+     * The image is downloaded straight into the file the size names, so no
+     * `Cover` is made, no track's cover list is touched and nothing is
+     * committed. A `Cover` belongs to a track's list, and every way of getting
+     * one for `saveToFileFolder` put those bytes in that track's tag
+     * (0.9.0-rc12, rc14); the add → save → take-it-back-off sequence also
+     * waited on the host round trip and stalled the second size of a press
+     * (0.9.0-rc15).
      *
-     * @returns {Promise<boolean>} whether the host took it out
+     * @returns {Promise<{name: string, file: string, replaced: boolean,
+     *          size: string}|{refused: string, name: string}>} the file that is
+     *          there now, or why this size was not written
      */
-    async function dropCoverAsync(track, cover) {
-        if (!cover) return true;
+    async function saveFileAsync(index, sizeKey, choiceName, folder, overwrite, usedNames) {
+        var image = frontImage(index);
 
-        try {
-            var list = (typeof track.loadCoverListAsync === 'function')
-                ? await track.loadCoverListAsync()
-                : (track.coverList || null);
+        if (!image) throw makeError(_('The Cover Art Archive has no artwork for this release.'), 'no-art');
 
-            if (list && typeof list.removeAsync === 'function') {
-                await list.removeAsync(cover);
-                return true;
+        var chosen = chooseImage(index, sizeKey);
+        var name = fileNameFor(sizeKey, choiceName, (chosen && chosen.url) || image.image || '');
+
+        // Two sizes resolving to one file name share a file: the first is
+        // written and the second is refused, by name.
+        if (usedNames[name]) return { refused: 'name-taken', name: name };
+
+        usedNames[name] = sizeKey;
+
+        var place = await freePathAsync(folder, name, overwrite);
+        var ladder = sizeLadder(sizeKey);
+        var lastError = null;
+
+        for (var i = 0; i < ladder.length; i++) {
+            var url = urlForSize(image, ladder[i]);
+            if (!url) continue;
+
+            try {
+                await downloadIntoAsync(url, place.path, sizeKey);
+
+                return {
+                    name: place.name,
+                    file: place.path,
+                    replaced: place.replaced,
+                    size: ladder[i],
+                    stepped: ladder[i] !== sizeKey
+                };
+            } catch (e) {
+                lastError = e;
+
+                // A thumbnail can 404 while the image exists, so that is a
+                // step, not a failure. Everything else is reported as it is.
+                var code = e && e.mbzCode;
+
+                if (code !== 'no-art' && code !== 'http') break;
             }
-
-            if (list && typeof list.remove === 'function') {
-                list.remove(cover);
-                return true;
-            }
-        } catch (e) {
-            return false;
         }
 
-        return false;
+        // A file left half written must not pass for one of the folder's own.
+        await removeFileAsync(place.path);
+
+        throw lastError || makeError(_('The Cover Art Archive has no artwork for this release.'), 'no-art');
     }
 
     /**
@@ -881,8 +1017,8 @@
         var tracks = (plan && plan.tracks) || [];
         var index = plan && plan.index;
         var replace = !!(plan && plan.replace);
-        // `saveToFileFolder`'s `checkExistence`: true keeps a file of that name
-        // and writes this one as `folder_2.jpg`, false replaces it.
+        // The tab's overwrite tick: the file of that name goes before the image,
+        // instead of this one being written beside it.
         var overwrite = !!(plan && plan.overwrite);
         var folder = (plan && plan.folder) || '';
         var results = [];
@@ -926,115 +1062,57 @@
             }
 
             try {
-                var downloaded = downloads[sizeKey];
+                var saved = null;
 
-                if (!downloaded) {
-                    downloaded = await downloadSizeAsync(index, sizeKey);
-                    downloads[sizeKey] = downloaded;
-                    tempFiles.push(downloaded.file);
-                }
-
-                result.file = downloaded.file;
-                result.wroteSize = downloaded.size;
-
+                // The folder half first: a file, and nothing else.
                 if (wantsFile) {
-                    result.name = fileNameFor(sizeKey, choice.name, downloaded.url);
+                    saved = await saveFileAsync(index, sizeKey, choice.name, folder, overwrite, usedNames);
 
-                    // Two sizes resolving to one file name share a file: the
-                    // first is written and the second is refused, by name.
-                    if (usedNames[result.name]) {
-                        result.refused = 'name-taken';
+                    if (saved.refused) {
+                        result.refused = saved.refused;
+                        result.name = saved.name || '';
                         continue;
                     }
 
-                    usedNames[result.name] = sizeKey;
+                    result.name = saved.name;
+                    result.file = saved.file;
+                    result.replaced = saved.replaced;
+                    result.wroteSize = saved.size;
 
-                    // The host's own `checkExistence` does not replace, so the
-                    // file of that name goes before the save. A file that will
-                    // not go is refused here, before any track is written.
-                    if (overwrite) {
-                        var cleared = await removeFileAsync(joinPath(folder, result.name));
-
-                        if (cleared.existed && !cleared.removed) {
-                            throw makeError(_('The file of that name in the album folder could not be replaced, so nothing was written. Close whatever is using it, or clear the replace tick to write beside it instead.'), 'file-locked');
-                        }
-
-                        result.replaced = cleared.existed && cleared.removed;
+                    // A size for the folder only is a file and nothing else: no
+                    // track's cover list is touched and nothing is committed, so
+                    // its tags are left exactly as they were.
+                    if (!wantsTag) {
+                        result.written = 1;
+                        continue;
                     }
                 }
 
-                // `saveToFileFolder` takes a *track path* and saves beside it;
-                // given a folder it saves in that folder's parent (0.9.0-rc6).
-                // So the file is saved from a track that sits in the chosen
-                // folder, and that track goes first: the others point at the
-                // file it writes.
-                var order = [];
-                var savedPath = '';
+                // The tag half: one download for the whole selection, the
+                // window's preview file when it already fetched that size, and
+                // the file the folder half just wrote when the size has one.
+                var coverFile = saved ? saved.file : '';
 
-                for (var o = 0; o < tracks.length; o++) order.push(o);
+                if (!coverFile) {
+                    var downloaded = downloads[sizeKey];
 
-                if (wantsFile) {
-                    var anchor = -1;
-
-                    for (var a = 0; a < tracks.length; a++) {
-                        if (folderOf((tracks[a] && tracks[a].path) || '') === folder) { anchor = a; break; }
+                    if (!downloaded) {
+                        downloaded = await downloadSizeAsync(index, sizeKey);
+                        downloads[sizeKey] = downloaded;
+                        tempFiles.push(downloaded.file);
                     }
 
-                    if (anchor > 0) {
-                        order.splice(anchor, 1);
-                        order.unshift(anchor);
-                    }
+                    coverFile = downloaded.file;
+                    result.wroteSize = downloaded.size;
                 }
 
-                for (var step = 0; step < order.length; step++) {
-                    var track = tracks[order[step]];
+                result.file = coverFile;
+
+                for (var step = 0; step < tracks.length; step++) {
+                    var track = tracks[step];
                     var path = (track && track.path) || '';
 
                     try {
-                        if (wantsFile && !savedPath) {
-                            if (typeof track.addCoverAsync !== 'function') {
-                                throw makeError(_('This track cannot take a cover.'), 'no-cover');
-                            }
-
-                            // The first track saves the file, from its own path:
-                            // the host takes the folder from the path, and a
-                            // folder here lands in that folder's parent.
-                            var folderCover = await track.addCoverAsync(downloaded.file);
-                            var wrote = (folderCover && typeof folderCover.saveToFileFolder === 'function')
-                                ? await folderCover.saveToFileFolder(path, result.name, !overwrite)
-                                : null;
-
-                            savedPath = (typeof wrote === 'string' && wrote)
-                                ? wrote
-                                : joinPath(folder, result.name);
-
-                            // The host names what it saved. Saying the name it
-                            // was asked for when it wrote another one is how a
-                            // `folder_2.jpg` went unreported.
-                            var landed = nameOf(savedPath);
-
-                            if (landed) result.name = landed;
-
-                            // That cover exists only so the host had something
-                            // to save: it holds the temp file's bytes, and the
-                            // commit that follows would put them in the tag.
-                            // It goes straight back out, whether or not this
-                            // size also wants the tag.
-                            if (!(await dropCoverAsync(track, folderCover))) {
-                                throw makeError(_('The file was saved, but the track would not give the cover back.'), 'cover-stuck');
-                            }
-                        }
-
-                        // A size for the folder only saves a file and embeds
-                        // nothing: no track's cover list is touched and nothing
-                        // is committed, so its tag is left exactly as it was.
-                        // Pointing the track at the folder's file instead put
-                        // an artwork record in the tag for every size (rc15).
-                        if (!wantsTag) {
-                            result.written++;
-                            continue;
-                        }
-
                         var list = await coversOfAsync(track);
 
                         if (!replace && list.some(isFrontCover)) {
@@ -1056,7 +1134,11 @@
                             continue;
                         }
 
-                        var cover = await track.addCoverAsync(downloaded.file);
+                        if (typeof track.addCoverAsync !== 'function') {
+                            throw makeError(_('This track cannot take a cover.'), 'no-cover');
+                        }
+
+                        var cover = await track.addCoverAsync(coverFile);
 
                         if (cover && cover.coverStorage !== 0 && typeof cover.move2TagAsync === 'function') {
                             await cover.move2TagAsync();
