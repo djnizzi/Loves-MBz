@@ -83,10 +83,18 @@ assert.match(artCode, /var overwrite = !!\(plan && plan\.overwrite\)/,
 // would put them in the tag (0.9.0-rc12).
 assert.match(artCode, /async function dropCoverAsync\(track, cover\)[\s\S]{0,700}?list\.removeAsync\(cover\)/,
     'the cover added for a folder save is taken back off the track');
-assert.match(artCode, /if \(!wantsTag\) \{\s*if \(!\(await dropCoverAsync\(track, folderCover\)\)\)/,
-    'a folder-only size drops it before the commit');
+assert.match(artCode, /if \(!\(await dropCoverAsync\(track, folderCover\)\)\) \{\s*throw makeError\([\s\S]{0,90}?cover-stuck/,
+    'the cover added for the save is dropped before anything commits');
 assert.match(artCode, /cover-stuck/,
     'and a track that will not give it back is not committed at all');
+
+// A folder-only size is a file and nothing else: pointing the track at the
+// folder's file put an artwork record in the tag for every size, folder-only
+// or not (0.9.0-rc14).
+assert.match(artCode, /if \(!wantsTag\) \{\s*result\.written\+\+;\s*continue;/,
+    'a folder-only size touches no track and commits nothing');
+assert.doesNotMatch(artCode, /addCoverAsync\(savedPath\)/,
+    'the saved file is never put on a track list');
 
 // `checkExistence` false did not replace either: the host still wrote
 // `folder_2.jpg` beside `folder.jpg` (0.9.0-rc13). The file of that name goes
@@ -930,21 +938,65 @@ const artIndex = art.parseIndex({ images: [{
         'the save is anchored on a track in the chosen folder');
     assert.strictEqual(folderTracks[0].added[0].savedTo, 'C:\\Music\\A\\cover.jpg',
         'and the file is written beside that track');
-    assert.strictEqual(folderTracks[1].added[0].source, 'C:\\Music\\A\\cover.jpg',
-        'the second track points at the one file');
+    assert.strictEqual(folderTracks[0].added[0].checked, true,
+        'an existing file of that name is kept, not replaced');
 
-    // A folder-only size embeds nothing: the bytes added for the save are the
-    // temp file's, and they are taken back off the track before the commit.
+    // A folder-only size embeds nothing: the cover added for the save is the
+    // temp file's bytes and it is taken straight back off, and no track is
+    // pointed at the file either — that record was the tag write the tick was
+    // told not to make (0.9.0-rc15).
     assert.strictEqual(folderTracks[0].removed.length, 1,
         'the cover added for the folder save is removed again');
     assert.strictEqual(folderTracks[0].removed[0], folderTracks[0].added[0],
         'the bytes that were added are the ones removed');
-    assert.ok(folderTracks[0].covers.indexOf(folderTracks[0].added[0]) === -1,
-        'so the track no longer holds them when it commits');
-    assert.strictEqual(folderTracks[0].added[1].source, 'C:\\Music\\A\\cover.jpg',
-        'the anchor points at the saved file like every other track');
-    assert.strictEqual(folderTracks[0].added[0].checked, true,
-        'and an existing file of that name is kept, not replaced');
+    assert.strictEqual(folderTracks[0].added.length, 1,
+        'and nothing else is added to the anchor');
+    assert.deepStrictEqual(folderTracks[1].added, [],
+        'the other track is never asked for a cover');
+    assert.deepStrictEqual([folderTracks[0].covers.length, folderTracks[1].covers.length], [0, 0],
+        'so no track holds a cover of its own');
+    assert.deepStrictEqual([folderTracks[0].commits, folderTracks[1].commits], [0, 0],
+        'and no track is committed: a folder-only size writes no tag');
+
+    // A track that already has a front cover still gets the file: the "kept"
+    // rule is about the tag, and a folder-only size was told not to write one.
+    const alreadyCovered = [fakeTrack('C:\\Music\\C\\30.mp3', [{ coverType: 0 }])];
+    const folderOnlyCovered = await art.applyCoverAsync(
+        { index: artIndex, tracks: alreadyCovered, folder: 'C:\\Music\\C', replace: false },
+        [{ size: '500', where: 'folder', name: 'front' }]
+    );
+
+    assert.strictEqual(folderOnlyCovered.choices[0].written, 1, 'the file is still written');
+    assert.strictEqual(folderOnlyCovered.choices[0].kept, 0, 'and not counted as kept');
+    assert.strictEqual(alreadyCovered[0].added[0].savedTo, 'C:\\Music\\C\\front.jpg');
+    assert.strictEqual(alreadyCovered[0].covers.length, 1, 'its own cover is left alone');
+    assert.strictEqual(alreadyCovered[0].covers[0].coverType, 0);
+    assert.strictEqual(alreadyCovered[0].commits, 0, 'and the track is never committed');
+
+    // Two sizes for the folder only, as the tab can ask for: two files, and
+    // still no tag write of either.
+    const twoSizes = [fakeTrack('C:\\Music\\A\\14.mp3'), fakeTrack('C:\\Music\\A\\15.mp3')];
+    const twoRun = await art.applyCoverAsync(
+        { index: artIndex, tracks: twoSizes, folder: 'C:\\Music\\A' },
+        [
+            { size: '500', where: 'folder', name: 'cover-500' },
+            { size: '1200', where: 'folder', name: 'cover-1200' }
+        ]
+    );
+
+    assert.deepStrictEqual(twoRun.choices.map((choice) => choice.written), [2, 2],
+        'both sizes write');
+    assert.deepStrictEqual(twoRun.choices.map((choice) => choice.name),
+        ['cover-500.jpg', 'cover-1200.jpg'], 'and each names its own file');
+    assert.deepStrictEqual(twoSizes[0].added.map((cover) => cover.savedTo),
+        ['C:\\Music\\A\\cover-500.jpg', 'C:\\Music\\A\\cover-1200.jpg'],
+        'one cover is added per save, and each saves its own file');
+    assert.strictEqual(twoSizes[0].removed.length, 2, 'both saves give their cover back');
+    assert.strictEqual(twoSizes[0].covers.length, 0, 'so the track holds no cover afterwards');
+    assert.strictEqual(twoSizes[0].commits, 0, 'and no tag is committed for either size');
+    assert.deepStrictEqual(twoSizes[1].added, [],
+        'the other track is never asked for a cover');
+    assert.strictEqual(twoSizes[1].commits, 0);
 
     // The overwrite tick replaces the file: `checkExistence` false did not do
     // that on the host, so the file of that name goes before the save.
@@ -1015,8 +1067,9 @@ const artIndex = art.parseIndex({ images: [{
     assert.strictEqual(spread[1].added[0].savedFrom, 'C:\\Music\\B\\11.mp3',
         'from the track in the chosen folder');
     assert.strictEqual(spread[1].added[0].savedTo, 'C:\\Music\\B\\front.jpg');
-    assert.strictEqual(spread[0].added[0].source, 'C:\\Music\\B\\front.jpg',
-        'and the track in the other folder points at that file');
+    assert.deepStrictEqual(spread[0].added, [],
+        'and the track in the other folder is not touched: only the file is written');
+    assert.strictEqual(spread[0].commits, 0, 'nothing is committed for the folder-only size');
 
     // One size, both places: the tag copy on every track and one file in the
     // album folder, from the one download.
@@ -1031,10 +1084,14 @@ const artIndex = art.parseIndex({ images: [{
     assert.strictEqual(bothRun.choices[0].where, 'both', 'the choice keeps its destination');
     assert.strictEqual(bothRun.choices[0].written, 2, 'both tracks are written');
     assert.strictEqual(bothRun.choices[0].name, 'folder.jpg', 'the file name is the one set for it');
-    assert.strictEqual(duo[0].added.length, 2, 'the first track carries the tag copy and the file');
-    assert.strictEqual(duo[0].added[0].moved, true, 'the tag copy is moved into the tag');
-    assert.strictEqual(duo[0].added[1].savedTo, 'C:\\Music\\A\\folder.jpg',
-        'and the file is saved beside the same tracks');
+    assert.strictEqual(duo[0].added.length, 2, 'the first track saves the file and carries the tag copy');
+    assert.strictEqual(duo[0].added[0].savedTo, 'C:\\Music\\A\\folder.jpg',
+        'the file is saved beside the same tracks');
+    assert.strictEqual(duo[0].added[0].moved, false,
+        'and the copy added for the save is not the tag copy');
+    assert.deepStrictEqual(duo[0].removed, [duo[0].added[0]],
+        'it goes back off the track, so the tag holds one image, not two');
+    assert.strictEqual(duo[0].added[1].moved, true, 'the tag copy is moved into the tag');
     assert.strictEqual(duo[1].added.length, 1, 'the other track gets the tag copy only, not a second file');
     assert.strictEqual(duo[1].added[0].moved, true);
 

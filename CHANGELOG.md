@@ -11,6 +11,14 @@ release has artwork; the images themselves come from a second host, with its own
 URLs, its own failures and its own storage model in MediaMonkey — and where each
 size goes is yours to decide.
 
+- **A file-only size leaves the tags alone.** 500 and 1200 both set to **Into
+  the album folder** wrote the two files and also put an artwork record in the
+  tag of every selected track: the anchor was pointed at the saved file once the
+  temp cover came off, and the tracks that did not save it were pointed at it
+  too, so each commit wrote a cover row for a size that asked for the folder
+  only. A folder-only size now saves its file and touches no track at all — no
+  cover added, nothing committed — and a track that already has a front cover
+  still gets the file, since the "kept" rule is about the tag.
 - **A size sent to the folder stays out of the tag.** The folder half needs a
   `Cover` object, and the only way to get one is `addCoverAsync`, which puts the
   temp file's bytes in that track's list; the commit that followed wrote them

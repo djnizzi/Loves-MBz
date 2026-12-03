@@ -753,11 +753,13 @@ path. `mbzFetch.js` supplies the queue (`enqueueAsync`), the spacing
   refused as `file-locked` before any track is written, and the report names the
   path `saveToFileFolder` returned rather than the name it was asked for. The
   `Cover` added for the save holds
-  the temp file's bytes, so a folder-only size takes it back off the track
-  (`CoverList.removeAsync`) before the commit — without that the commit wrote
-  those bytes into the tag, which is what rc12 did — and the anchor then points
-  at the saved file like the rest. A track that will not give the cover back is
-  not committed and is reported. `both`
+  the temp file's bytes, so it is taken back off the track (`CoverList.removeAsync`)
+  straight after the save — without that the commit wrote those bytes into the
+  tag, which is what rc12 did — and a folder-only size touches no track at all:
+  no cover is added to any track's list and nothing is committed, so its tags
+  are left as they were (rc14 pointed the tracks at the saved file, and every
+  folder-only size came back in the tag). A track that will not give the cover
+  back is reported and nothing is committed for it. `both`
   is the two halves of one size: every track gets the tag copy and the anchor
   saves the one file, from the same download — a format that cannot hold an
   image keeps the folder half and is counted once in `skippedFormat`.

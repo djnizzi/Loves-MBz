@@ -969,13 +969,13 @@ result line; neither runs the other's work.
    from the track's path, so the save is anchored on a track that sits in the
    folder the tab proposed (or the one picked there), and given a folder it
    writes in that folder's parent (0.9.0-rc6). The file carries that size's own
-   name, and every selected track gets the cover row pointing at it, so a track
-   in another folder references that one file instead of growing a second copy.
+   name, and no track is touched: the file is the whole write, so no track's
+   cover list is given a row for it and nothing is committed (rc14 did give
+   them a row, and both folder sizes came back in every tag).
    Two folder sizes that resolve to the same file name: the first is written,
    the second is refused and both are named. The cover object the save needs is
-   added to a track's list and taken back off it before the commit, so a
-   folder-only size embeds nothing; a track that will not give it back is not
-   committed.
+   added to a track's list and taken back off it straight after the save; a
+   track that will not give it back is reported and nothing is committed for it.
 4. **Nothing is replaced by default.** A track whose cover list already holds a
    front cover is skipped and counted unless the replace tick is set — the same
    rule as the field table's "already matches" rows. A file of that name already
@@ -1094,7 +1094,7 @@ selected files are two entries with their counts, exactly as for an album.
 
 ### Checklist
 
-Built as `0.9.0-rc14` on 2026-12-02; the MediaMonkey checks at the end of this
+Built as `0.9.0-rc15` on 2026-12-03; the MediaMonkey checks at the end of this
 list are still open.
 
 - [x] `mbzArt.js`: index, image choice, size fallback, the setting, the download
@@ -1107,8 +1107,9 @@ list are still open.
       and one file beside them, with the folder half kept for a format that
       cannot hold an image.
 - [x] A size sent to the folder only saves a file: the cover added for
-      `saveToFileFolder` is removed before the commit, so nothing reaches the
-      tag, and the anchor track points at the saved file.
+      `saveToFileFolder` is removed straight away and no track is committed, so
+      nothing reaches the tag and no track's cover list is touched — pointing
+      them at the saved file put both folder sizes in every tag (rc14).
 - [x] A tick is the user's answer: a redraw after the preview lands reads the
       rows on screen first, so an unticked size stays unwritten.
 - [x] **Replace a file of that name already in the album folder**: off by

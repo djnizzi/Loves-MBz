@@ -989,80 +989,77 @@
                 for (var step = 0; step < order.length; step++) {
                     var track = tracks[order[step]];
                     var path = (track && track.path) || '';
-                    var list = await coversOfAsync(track);
-
-                    if (!replace && list.some(isFrontCover)) {
-                        result.kept++;
-                        continue;
-                    }
-
-                    // A format that cannot hold an image keeps the folder half
-                    // of a `both` size: the bytes are a file either way.
-                    var tagPossible = canStoreImages(path);
-
-                    if (wantsTag && !tagPossible) {
-                        result.skippedFormat++;
-
-                        if (!wantsFile) {
-                            result.skipped++;
-                            continue;
-                        }
-                    }
 
                     try {
-                        if (wantsTag && tagPossible) {
-                            var cover = await track.addCoverAsync(downloaded.file);
-
-                            if (cover && cover.coverStorage !== 0 && typeof cover.move2TagAsync === 'function') {
-                                await cover.move2TagAsync();
-                            }
-                        }
-
-                        if (wantsFile) {
+                        if (wantsFile && !savedPath) {
                             if (typeof track.addCoverAsync !== 'function') {
                                 throw makeError(_('This track cannot take a cover.'), 'no-cover');
                             }
 
-                            if (!savedPath) {
-                                // The first track saves the file, from its own
-                                // path: the host takes the folder from the path,
-                                // and a folder here lands in that folder's parent.
-                                var folderCover = await track.addCoverAsync(downloaded.file);
-                                var wrote = (folderCover && typeof folderCover.saveToFileFolder === 'function')
-                                    ? await folderCover.saveToFileFolder(path, result.name, !overwrite)
-                                    : null;
+                            // The first track saves the file, from its own path:
+                            // the host takes the folder from the path, and a
+                            // folder here lands in that folder's parent.
+                            var folderCover = await track.addCoverAsync(downloaded.file);
+                            var wrote = (folderCover && typeof folderCover.saveToFileFolder === 'function')
+                                ? await folderCover.saveToFileFolder(path, result.name, !overwrite)
+                                : null;
 
-                                savedPath = (typeof wrote === 'string' && wrote)
-                                    ? wrote
-                                    : joinPath(folder, result.name);
+                            savedPath = (typeof wrote === 'string' && wrote)
+                                ? wrote
+                                : joinPath(folder, result.name);
 
-                                // The host names what it saved. Saying the name
-                                // it was asked for when it wrote another one is
-                                // how a `folder_2.jpg` went unreported.
-                                var landed = nameOf(savedPath);
+                            // The host names what it saved. Saying the name it
+                            // was asked for when it wrote another one is how a
+                            // `folder_2.jpg` went unreported.
+                            var landed = nameOf(savedPath);
 
-                                if (landed) result.name = landed;
+                            if (landed) result.name = landed;
 
-                                // The cover just added holds the temp file's own
-                                // bytes and was added only so the host had
-                                // something to save. A folder-only size must not
-                                // leave them in the tag, where the commit below
-                                // would put them: it goes back out, and the
-                                // track points at the file like the others.
-                                if (!wantsTag) {
-                                    if (!(await dropCoverAsync(track, folderCover))) {
-                                        throw makeError(_('The file was saved, but the track would not give the cover back, so the track was not committed.'), 'cover-stuck');
-                                    }
-
-                                    await track.addCoverAsync(savedPath);
-                                }
-                            } else if (!wantsTag) {
-                                // A folder-only size: the rest point at that one
-                                // file, so a track in another folder references
-                                // it instead of growing a second copy. A `both`
-                                // track already carries the tag copy.
-                                await track.addCoverAsync(savedPath);
+                            // That cover exists only so the host had something
+                            // to save: it holds the temp file's bytes, and the
+                            // commit that follows would put them in the tag.
+                            // It goes straight back out, whether or not this
+                            // size also wants the tag.
+                            if (!(await dropCoverAsync(track, folderCover))) {
+                                throw makeError(_('The file was saved, but the track would not give the cover back.'), 'cover-stuck');
                             }
+                        }
+
+                        // A size for the folder only saves a file and embeds
+                        // nothing: no track's cover list is touched and nothing
+                        // is committed, so its tag is left exactly as it was.
+                        // Pointing the track at the folder's file instead put
+                        // an artwork record in the tag for every size (rc15).
+                        if (!wantsTag) {
+                            result.written++;
+                            continue;
+                        }
+
+                        var list = await coversOfAsync(track);
+
+                        if (!replace && list.some(isFrontCover)) {
+                            result.kept++;
+                            continue;
+                        }
+
+                        // A format that cannot hold an image keeps the folder
+                        // half of a `both` size: the bytes are a file either way.
+                        if (!canStoreImages(path)) {
+                            result.skippedFormat++;
+
+                            if (!wantsFile) {
+                                result.skipped++;
+                                continue;
+                            }
+
+                            result.written++;
+                            continue;
+                        }
+
+                        var cover = await track.addCoverAsync(downloaded.file);
+
+                        if (cover && cover.coverStorage !== 0 && typeof cover.move2TagAsync === 'function') {
+                            await cover.move2TagAsync();
                         }
 
                         if (typeof track.commitAsync === 'function') await track.commitAsync();
