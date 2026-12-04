@@ -273,6 +273,17 @@ assert.strictEqual(art.imageDimensions(Buffer.from('not an image at all, just so
     'bytes that are no image say nothing');
 assert.strictEqual(art.imageDimensions(null), null, 'and neither does no answer');
 
+// What the host stored is measured against the file it was given, and the host
+// names a size its own way: a number, a string with a unit, or one field of an
+// object (0.9.0-rc18).
+assert.strictEqual(art.bytesOf(273000), 273000, 'a number of bytes is taken as it is');
+assert.strictEqual(art.bytesOf({ size: 47000 }), 47000, 'a size field is read');
+assert.strictEqual(art.bytesOf('47000'), 47000, 'and a bare number in a string');
+assert.strictEqual(art.bytesOf('273.4 kB'), 279962, 'a unit is turned into bytes');
+assert.strictEqual(art.bytesOf('1.5 MB'), 1572864, 'both units the host may use');
+assert.strictEqual(art.bytesOf(null), 0, 'nothing at all is no number');
+assert.strictEqual(art.bytesOf({}), 0);
+
 assert.deepStrictEqual(art.parseIndex({ images: [{ approved: true, thumbnails: { small: 'a', large: 'b' } }] })
     .images[0].thumbnails['250'], 'a', 'the deprecated `small` alias reads as 250');
 assert.strictEqual(art.parseIndex({ images: [{ approved: true, thumbnails: { large: 'b' } }] })
@@ -717,6 +728,20 @@ const saveCoverCode = dialogCode.slice(dialogCode.indexOf('function saveCoverArt
 assert.doesNotMatch(saveCoverCode, /applySelectionAsync/, 'Save cover art never writes tags');
 assert.match(saveCoverCode, /setBusy\(true\)/, 'an artwork write locks the window like Apply does');
 
+// The tag's picture is written by the host, not by this module, so the report
+// says what the host stored beside the file it was given instead of assuming
+// the two are the same (0.9.0-rc18).
+assert.match(dialogCode, /function coverStoredText\(stored\)/,
+    'the report has a sentence for the stored picture');
+assert.match(dialogCode, /if \(choice\.stored\)/,
+    'and says it only for a size the press measured');
+assert.match(artCode, /result\.stored = \{[\s\S]{0,240}?tagBytes:/,
+    'the press records what the host stored, what it was given and the growth');
+assert.match(artCode, /getFileSizeAsync/,
+    'the numbers are the host\'s own file sizes');
+assert.match(artCode, /typeof cover\.getSizeInfoAsync === 'function'/,
+    'and the picture\'s size is asked of the cover, not assumed');
+
 // --------------------------------------------------------------------------
 // The write path, against fake tracks
 // --------------------------------------------------------------------------
@@ -750,9 +775,16 @@ global.window.mbzArt = art;
 const folderFiles = new Set();
 const removedFiles = [];
 
+// The host's own file sizes: the image a size downloads, and the track once the
+// commit has written the picture into it.
+const fileSizes = new Map();
+const IMAGE_BYTES = 47000;
+const TAG_BYTES = 273000;
+
 function hostFilesystem(exists, remove) {
     return {
         fileExistsAsync: async (path) => (exists ? exists(path) : folderFiles.has(path)),
+        getFileSizeAsync: async (path) => (fileSizes.has(path) ? fileSizes.get(path) : IMAGE_BYTES),
         deleteFileAsync: async (path) => {
             if (remove) return remove(path);
             if (!folderFiles.has(path)) throw new Error('no such file');
@@ -770,6 +802,13 @@ function fakeCover(storage) {
     return {
         coverStorage: storage,
         moved: false,
+        // The host's picture names a format and a size; by default it is the
+        // file it was given.
+        pictureType: 'image/jpeg',
+        width: 500,
+        height: 499,
+        bytes: IMAGE_BYTES,
+        getSizeInfoAsync: async function () { return { size: this.bytes }; },
         move2TagAsync: async function () { this.moved = true; this.coverStorage = 0; }
     };
 }
@@ -804,7 +843,14 @@ function fakeTrack(file, covers) {
             this.covers.push(cover);
             return cover;
         },
-        commitAsync: async function () { this.commits++; }
+        commitAsync: async function () {
+            this.commits++;
+
+            // The picture the tag now holds is the file's new size: what is
+            // measured is the picture, not the ID3 frame around it.
+            const picture = this.added[this.added.length - 1];
+            fileSizes.set(file, (fileSizes.get(file) || IMAGE_BYTES) + ((picture && picture.bytes) || 0));
+        }
     };
 
     return track;
@@ -946,6 +992,46 @@ const artIndex = art.parseIndex({ images: [{
     assert.strictEqual(first.commits, 1, 'one commit per track');
     assert.strictEqual(first.added[0].moved, true, 'art goes into the tag, not the folder');
 
+    // The tag's picture is the host's, not necessarily the downloaded file: the
+    // press measures both, once per size (0.9.0-rc18).
+    assert.strictEqual(tagRun.choices[0].stored.givenBytes, IMAGE_BYTES,
+        'the file the size downloaded is measured');
+    assert.strictEqual(tagRun.choices[0].stored.tagBytes, IMAGE_BYTES,
+        'and so is the picture the host says it stored');
+    assert.strictEqual(tagRun.choices[0].stored.tagType, 'image/jpeg',
+        'with the format its store names');
+    assert.strictEqual(tagRun.choices[0].stored.grown, IMAGE_BYTES,
+        'and how much the track grew by writing it');
+
+    // A host that stores the picture its own way is visible, not assumed away:
+    // 47 kB handed over, 273 kB of PNG in the tag.
+    const converting = fakeTrack('C:\\Music\\A\\44.mp3');
+    converting.addCoverAsync = async function (coverFile) {
+        const cover = fakeCover(1);
+        cover.source = coverFile;
+        cover.move2TagAsync = async function () {
+            this.moved = true;
+            this.coverStorage = 0;
+            this.pictureType = 'image/png';
+            this.bytes = TAG_BYTES;
+        };
+        this.added.push(cover);
+        this.covers.push(cover);
+        return cover;
+    };
+
+    const convertedRun = await art.applyCoverAsync(
+        { index: artIndex, tracks: [converting], replace: false },
+        [{ size: '500', where: 'tag', name: 'cover-500' }]
+    );
+
+    assert.deepStrictEqual(convertedRun.choices[0].stored, {
+        givenBytes: IMAGE_BYTES,
+        tagBytes: TAG_BYTES,
+        tagType: 'image/png',
+        grown: TAG_BYTES
+    }, 'what the host kept is recorded beside what it was given');
+
     // A front cover already there is kept unless replace is ticked.
     const covered = fakeTrack('C:\\Music\\A\\03.mp3', [{ coverType: 0 }]);
     const keptRun = await art.applyCoverAsync(
@@ -996,6 +1082,8 @@ const artIndex = art.parseIndex({ images: [{
     assert.strictEqual(folderRun.choices[0].file, 'C:\\Music\\A\\cover.jpg');
     assert.deepStrictEqual(folderRun.tempFiles, [],
         'a folder-only size downloads into the folder, not a temp file');
+    assert.strictEqual(folderRun.choices[0].stored, null,
+        'and measures nothing: a folder-only size writes no tag');
 
     // A folder-only size embeds nothing: no cover is made, no track is asked
     // for one, and nothing is committed, so its tag is left as it was.

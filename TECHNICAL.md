@@ -773,7 +773,15 @@ path. `mbzFetch.js` supplies the queue (`enqueueAsync`), the spacing
   keeps each picture the press wrote, and `repeatedSize` refuses the later one
   (`same-art`) before any of its work: no second download, no second file. A
   probe that cannot say (`null`: a refused range, a host without
-  `responseType`, a timeout) leaves the size to be written as before. Failures are collected
+  `responseType`, a timeout) leaves the size to be written as before. The
+  tag's picture is the host's, not the module's: `addCoverAsync` hands the file
+  to MediaMonkey's store and `commitAsync` writes that store into the tag, so
+  what the tag holds is what the host kept, and nothing in this API promises it
+  is the bytes downloaded. A press therefore measures both for the first track
+  it writes — the file it was given (`getFileSizeAsync`), the picture the host
+  names (`getSizeInfoAsync` and `pictureType`), and the growth of the track —
+  and the report says them in one sentence, so a host that re-encodes an image
+  is visible instead of assumed. Failures are collected
   per track and per size, and the window reports them in one line per
   destination. Temp files are deleted on the window's next open, never from the
   close itself — a host call while MediaMonkey tears the page down (`unload`)

@@ -11,6 +11,14 @@ release has artwork; the images themselves come from a second host, with its own
 URLs, its own failures and its own storage model in MediaMonkey — and where each
 size goes is yours to decide.
 
+- **The tag's copy is measured, not assumed.** MediaMonkey writes the tag's
+  picture from its own store, so the bytes in a tag are the host's, not
+  necessarily the bytes of the file the size downloaded — a 47 kB 500 px JPEG
+  can land in a tag as 273 kB. The cover tab now measures both, once per size:
+  the file it handed over, the picture the host says it stored (its byte size
+  and its format), and how much the track grew by the commit, and says all
+  three in the status line. Nothing about the write changed; the report stopped
+  assuming the two are the same.
 - **A 1200 that is the 500 px picture is not saved twice.** Plenty of releases
   carry only a 500 px scan, and the archive still answers a `1200` URL for them
   — with the very bytes of the 500 px thumbnail under another name; an older

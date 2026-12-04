@@ -833,6 +833,93 @@
         });
     }
 
+    /*
+     * What MediaMonkey really holds.
+     *
+     * The tag's picture is written by the host, not by this module: the image
+     * goes in through `addCoverAsync`, the host puts it in its own store, and
+     * the commit writes that store into the tag. Nothing promises the bytes in
+     * the tag are the bytes of the file the size downloaded, and a report that
+     * assumed they were could not tell a host that keeps an image from a host
+     * that re-encodes it (0.9.0-rc18). So a press measures both: the file it
+     * handed over, and the picture the host says it stored.
+     */
+
+    /** A picture's size in bytes from whatever shape the host names it, or 0. */
+    function bytesOf(value) {
+        if (typeof value === 'number' && isFinite(value) && value > 0) return Math.round(value);
+
+        if (typeof value === 'string' && value) {
+            var text = value.replace(',', '.');
+            var withUnit = /(\d+(?:\.\d+)?)\s*([km])?b/i.exec(text);
+            var bare = withUnit || /(\d+(?:\.\d+)?)/.exec(text);
+
+            if (!bare) return 0;
+
+            var number = parseFloat(bare[1]);
+            if (isNaN(number) || number <= 0) return 0;
+
+            var unit = (withUnit && withUnit[2] ? withUnit[2] : '').toLowerCase();
+
+            return Math.round(number * (unit === 'm' ? 1048576 : unit === 'k' ? 1024 : 1));
+        }
+
+        if (value && typeof value === 'object') {
+            var keys = ['size', 'bytes', 'byteSize', 'byteLength', 'fileSize', 'length'];
+
+            for (var i = 0; i < keys.length; i++) {
+                if (value[keys[i]] === undefined) continue;
+
+                var found = bytesOf(value[keys[i]]);
+                if (found) return found;
+            }
+        }
+
+        return 0;
+    }
+
+    /** A file's size in bytes, or 0 when the host will not say. */
+    async function fileBytesAsync(path) {
+        var fs = hostFilesystem();
+
+        if (!fs || !path || typeof fs.getFileSizeAsync !== 'function') return 0;
+
+        try {
+            return bytesOf(await fs.getFileSizeAsync(path));
+        } catch (e) {
+            return 0;
+        }
+    }
+
+    /**
+     * One cover as the host describes it: the format its store names, and the
+     * size of the picture it holds. `getSizeInfoAsync` is undocumented, so the
+     * answer is read defensively and a host that will not say is 0 — a
+     * measurement must never fail a write.
+     */
+    async function coverFactsAsync(cover) {
+        var facts = {
+            type: String((cover && cover.pictureType) || ''),
+            bytes: 0
+        };
+
+        if (!cover) return facts;
+
+        try {
+            if (typeof cover.getSizeInfoAsync === 'function') {
+                facts.bytes = bytesOf(await cover.getSizeInfoAsync());
+            }
+
+            if (!facts.bytes && typeof cover.getInfoAsync === 'function') {
+                facts.bytes = bytesOf(await cover.getInfoAsync());
+            }
+        } catch (e) {
+            facts.bytes = 0;
+        }
+
+        return facts;
+    }
+
     /**
      * One download into a named file: a temp file, or the album folder's own.
      * The bytes never enter the dialog either way.
@@ -1251,6 +1338,7 @@
                 name: '',
                 file: '',
                 replaced: false,
+                stored: null,
                 written: 0,
                 kept: 0,
                 skipped: 0,
@@ -1337,6 +1425,12 @@
 
                 result.file = coverFile;
 
+                // What the host was given, and — once — what it stored: the
+                // report says the two beside each other instead of assuming a
+                // tag copy is the file that was downloaded.
+                var givenBytes = await fileBytesAsync(coverFile);
+                var measured = false;
+
                 for (var step = 0; step < tracks.length; step++) {
                     var track = tracks[step];
                     var path = (track && track.path) || '';
@@ -1367,6 +1461,7 @@
                             throw makeError(_('This track cannot take a cover.'), 'no-cover');
                         }
 
+                        var beforeBytes = measured ? 0 : await fileBytesAsync(path);
                         var cover = await track.addCoverAsync(coverFile);
 
                         if (cover && cover.coverStorage !== 0 && typeof cover.move2TagAsync === 'function') {
@@ -1374,6 +1469,22 @@
                         }
 
                         if (typeof track.commitAsync === 'function') await track.commitAsync();
+
+                        if (!measured) {
+                            measured = true;
+
+                            var listed = await coversOfAsync(track);
+                            var stored = listed.filter(isFrontCover)[0] || cover;
+                            var kept = await coverFactsAsync(stored);
+                            var afterBytes = await fileBytesAsync(path);
+
+                            result.stored = {
+                                givenBytes: givenBytes,
+                                tagBytes: kept.bytes,
+                                tagType: kept.type,
+                                grown: (beforeBytes && afterBytes > beforeBytes) ? afterBytes - beforeBytes : 0
+                            };
+                        }
 
                         result.written++;
                     } catch (e) {
@@ -1415,6 +1526,7 @@
         frontImage: frontImage,
         chooseImage: chooseImage,
         imageDimensions: imageDimensions,
+        bytesOf: bytesOf,
         sizeLadder: sizeLadder,
         fileNameFor: fileNameFor,
         proposeFolder: proposeFolder,

@@ -120,7 +120,13 @@ The contract:
    is read from the image's own header (`imageDimensions`, over a ranged
    request), because the archive lists a `1200` thumbnail for a 500 px image
    and answers that URL with the 500 px bytes; a probe that cannot say (`null`)
-   leaves the size to be written as it always was. The close only lists what
+   leaves the size to be written as it always was. **The tag's copy is the
+   host's picture, not the file's.** MediaMonkey writes its own store into the
+   tag, so a press measures what the host says it stored (`getSizeInfoAsync`,
+   `pictureType`) against the file the size downloaded (`getFileSizeAsync`) and
+   the track's growth, and says all three in the status line; never report a
+   tag copy as the file it was given when the host was the one that wrote it.
+   The close only lists what
    is left — see the next rule.
 8. **The close calls no host object.** `window.closeWindow`, `deleteFileAsync`
    and every other host API are for a window that is alive. Calling one from the

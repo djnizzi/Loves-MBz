@@ -25,10 +25,10 @@ localRequirejs('mbzMbgid');
  * carries its channel separately, so a test build names it there.
  */
 var ADDON_VERSION = '0.9.0';
-var BUILD_CHANNEL = 'rc17';   // '' for a release build
+    var BUILD_CHANNEL = 'rc18';   // '' for a release build
 
 /* Filled in by tools/build-mmip.js; empty when the dialog runs from source. */
-var BUILD_TIME = '2026-12-04 14:45';
+var BUILD_TIME = '2026-12-04 15:46';
 
 /* Restored whenever a release finally loads, so an error note does not linger. */
 var DEFAULT_NOTE = _('Nothing is written until Apply. Closing the window writes nothing.');
@@ -3168,6 +3168,49 @@ function init(params) {
         return input ? String(input.value || '') : choice.name;
     }
 
+    /** `47.0 kB` or `1.2 MB`, for a size the host measured. */
+    function sizeText(bytes) {
+        if (!bytes || bytes <= 0) return '';
+
+        if (bytes >= 1048576) return (Math.round(bytes / 104857.6) / 10).toFixed(1) + ' MB';
+
+        return (Math.round(bytes / 102.4) / 10).toFixed(1) + ' kB';
+    }
+
+    /**
+     * What the host stored, beside the file it was given. The tag's picture is
+     * written by MediaMonkey, so the two can differ; the report says both
+     * figures so a tag copy that is not the downloaded file is visible rather
+     * than assumed (0.9.0-rc18).
+     */
+    function coverStoredText(stored) {
+        if (!stored) return '';
+
+        var tag = sizeText(stored.tagBytes);
+        var given = sizeText(stored.givenBytes);
+        var grown = sizeText(stored.grown);
+        var type = stored.tagType ? sprintf(_(' as %s'), stored.tagType) : '';
+        var said = '';
+
+        if (tag) {
+            said = sprintf(_('MediaMonkey holds the tag copy%s at %s'), type, tag);
+        } else if (stored.tagType) {
+            said = sprintf(_('MediaMonkey holds the tag copy%s'), type);
+        }
+
+        if (grown) {
+            said = said ? sprintf(_('%s and the file grew by %s'), said, grown)
+                : sprintf(_('The file grew by %s'), grown);
+        }
+
+        if (given) {
+            said = said ? sprintf(_('%s; the image it was given is %s'), said, given)
+                : sprintf(_('The image the host was given is %s'), given);
+        }
+
+        return said ? said + '.' : '';
+    }
+
     /** One sentence per destination: what was written, kept, skipped, failed. */
     function coverReportText(result) {
         var parts = [];
@@ -3204,6 +3247,12 @@ function init(params) {
                     parts.push(sprintf(_('Wrote %s into the tag on %s.'), label,
                         countLabel(choice.written, _('track'), _('tracks'))));
                 }
+            }
+
+            if (choice.stored) {
+                var stored = coverStoredText(choice.stored);
+
+                if (stored) parts.push(stored);
             }
 
             if (choice.replaced && choice.written) {

@@ -1094,6 +1094,10 @@ selected files are two entries with their counts, exactly as for an album.
   size and the file that hold it, a genuine 1200 is written, an index with no
   `1200` whose original is small is refused too, and a probe that cannot read
   the picture writes the size as before;
+- the measurement: a tag size records the file it was given, the picture the
+  host says it stored (size and format) and the growth of the track — with a
+  host that re-encodes the image recorded as 47 kB given and 273 kB of PNG
+  stored — and a folder-only size records none of it, because it writes no tag;
 - the scope: `mbzArt.js` writes no `Albums` or `Artists` row, never calls
   `applyCovers2AlbumAsync` or `setAlbumGuidAsync`, and the tab writes no cover
   setting — so a `tagOnly` file gets its art in its own tag or folder and the
@@ -1101,7 +1105,7 @@ selected files are two entries with their counts, exactly as for an album.
 
 ### Checklist
 
-Built as `0.9.0-rc17` on 2026-12-04; the MediaMonkey checks at the end of this
+Built as `0.9.0-rc18` on 2026-12-04; the MediaMonkey checks at the end of this
 list are still open.
 
 - [x] `mbzArt.js`: index, image choice, size fallback, the setting, the download
