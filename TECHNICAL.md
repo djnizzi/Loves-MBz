@@ -762,7 +762,18 @@ path. `mbzFetch.js` supplies the queue (`enqueueAsync`), the spacing
   `canFileStoreImages` false (WAV, some APE) is
   reported as skipped and never written somewhere else. A track with a front
   cover is kept unless `plan.replace`. Two folder sizes that resolve to one file
-  name write the first and refuse the second, by name. Failures are collected
+  name write the first and refuse the second, by name. A size whose picture is
+  no bigger than one this press already wrote is that same picture: `measureAsync`
+  asks the image the size would use for its pixel size first (`probeSizeAsync`: a
+  `Range` request for 16 kB, answered `206` by the archive's storage across its
+  redirects, read by `imageDimensions` from PNG's IHDR or JPEG's frame header),
+  because the archive has no field for it — it lists a `1200` thumbnail for a
+  500 px image and answers that URL with the 500 px bytes, and an older index
+  has no `1200` at all, so the size steps up to a 500 px original. `pictures`
+  keeps each picture the press wrote, and `repeatedSize` refuses the later one
+  (`same-art`) before any of its work: no second download, no second file. A
+  probe that cannot say (`null`: a refused range, a host without
+  `responseType`, a timeout) leaves the size to be written as before. Failures are collected
   per track and per size, and the window reports them in one line per
   destination. Temp files are deleted on the window's next open, never from the
   close itself — a host call while MediaMonkey tears the page down (`unload`)

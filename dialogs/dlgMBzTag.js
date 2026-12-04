@@ -25,10 +25,10 @@ localRequirejs('mbzMbgid');
  * carries its channel separately, so a test build names it there.
  */
 var ADDON_VERSION = '0.9.0';
-var BUILD_CHANNEL = 'rc16';   // '' for a release build
+var BUILD_CHANNEL = 'rc17';   // '' for a release build
 
 /* Filled in by tools/build-mmip.js; empty when the dialog runs from source. */
-var BUILD_TIME = '2026-12-03 17:59';
+var BUILD_TIME = '2026-12-04 14:45';
 
 /* Restored whenever a release finally loads, so an error note does not linger. */
 var DEFAULT_NOTE = _('Nothing is written until Apply. Closing the window writes nothing.');
@@ -3183,6 +3183,14 @@ function init(params) {
 
             if (choice.refused === 'no-folder') {
                 parts.push(sprintf(_('%s was not written: no folder was chosen.'), label));
+                return;
+            }
+
+            if (choice.refused === 'same-art') {
+                parts.push(sprintf(_('%s was not written: the archive has no image bigger than the %s one, so it is the same picture%s.'),
+                    label,
+                    art.labelFor(choice.duplicates),
+                    choice.duplicateName ? sprintf(_(' already saved as %s'), choice.duplicateName) : ''));
                 return;
             }
 

@@ -500,6 +500,208 @@
         return null;
     }
 
+    /* ------------------------------------------------------------------ *
+     * What a size really is
+     * ------------------------------------------------------------------ */
+
+    /*
+     * The archive has no field for an image's pixel size. It lists a `1200`
+     * thumbnail for an image whose own file is 500 px wide, and that URL
+     * answers with the 500 px picture — the very bytes the `500` thumbnail is;
+     * an older index lists no `1200` at all, so the size steps up to an
+     * original that is 500 px too. A size can only be told apart from one this
+     * press already wrote by looking at the picture, and a few kilobytes of it
+     * is enough: PNG says its size in IHDR, JPEG in the frame header.
+     */
+    var PROBE_BYTES = 16384;
+    var PROBE_TIMEOUT_MS = 15000;
+
+    function readUint16(bytes, at) {
+        return (bytes[at] << 8) | bytes[at + 1];
+    }
+
+    function readUint32(bytes, at) {
+        return ((bytes[at] << 24) | (bytes[at + 1] << 16) | (bytes[at + 2] << 8) | bytes[at + 3]) >>> 0;
+    }
+
+    /** The bytes of a request answer, or null for anything that is not bytes. */
+    function toBytes(buffer) {
+        if (!buffer) return null;
+
+        try {
+            if (typeof ArrayBuffer !== 'undefined' && buffer instanceof ArrayBuffer) {
+                return new Uint8Array(buffer);
+            }
+
+            if (typeof ArrayBuffer !== 'undefined' && ArrayBuffer.isView && ArrayBuffer.isView(buffer)) {
+                return new Uint8Array(buffer.buffer, buffer.byteOffset, buffer.byteLength);
+            }
+        } catch (e) {
+            return null;
+        }
+
+        return null;
+    }
+
+    /**
+     * The pixel size an image's own header names, or `null` when the bytes do
+     * not say — an image this build does not read, or too few bytes of it.
+     *
+     * PNG carries its size in IHDR; JPEG in the frame header, after the markers
+     * a file may put before it (JFIF, EXIF, an ICC profile).
+     */
+    function imageDimensions(buffer) {
+        var bytes = toBytes(buffer);
+
+        if (!bytes || bytes.length < 24) return null;
+
+        if (bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4E && bytes[3] === 0x47) {
+            return { width: readUint32(bytes, 16), height: readUint32(bytes, 20) };
+        }
+
+        if (bytes[0] !== 0xFF || bytes[1] !== 0xD8) return null;
+
+        // 0xC4, 0xC8 and 0xCC share the frame header's range but are a
+        // Huffman table and a restart interval, not a frame.
+        var at = 2;
+
+        while (at + 9 < bytes.length) {
+            if (bytes[at] !== 0xFF) {
+                at++;
+                continue;
+            }
+
+            var marker = bytes[at + 1];
+
+            if (marker === 0xFF) {
+                at++;
+                continue;
+            }
+
+            if (marker === 0xD8 || marker === 0x01 || (marker >= 0xD0 && marker <= 0xD7)) {
+                at += 2;
+                continue;
+            }
+
+            // The scan's own data starts here: there was no frame header.
+            if (marker === 0xD9 || marker === 0xDA) return null;
+
+            var length = readUint16(bytes, at + 2);
+            if (length < 2) return null;
+
+            if (marker >= 0xC0 && marker <= 0xCF
+                && marker !== 0xC4 && marker !== 0xC8 && marker !== 0xCC) {
+                return { width: readUint16(bytes, at + 7), height: readUint16(bytes, at + 5) };
+            }
+
+            at += 2 + length;
+        }
+
+        return null;
+    }
+
+    /**
+     * The first kilobytes of an image, and the pixel size they name.
+     *
+     * A range request, because the archive answers one (`206`) and keeps the
+     * header across its redirects to storage. Anything else — a server that
+     * ignores the range, a host without `responseType`, a timeout — is `null`,
+     * and the size is then written as it always was: a guess is worse than a
+     * download, and a probe that cannot say must never stop a write.
+     */
+    function probeSizeAsync(url) {
+        return new Promise(function (resolve) {
+            var settled = false;
+            var timer = null;
+            var xhr = null;
+
+            function finish(answer) {
+                if (settled) return;
+                settled = true;
+                if (timer) {
+                    clearTimeout(timer);
+                    timer = null;
+                }
+
+                if (!answer) {
+                    try { if (xhr) xhr.abort(); } catch (e) {}
+                }
+
+                resolve(answer);
+            }
+
+            try {
+                xhr = new XMLHttpRequest();
+                xhr.open('GET', url, true);
+                xhr.responseType = 'arraybuffer';
+                xhr.setRequestHeader('Range', 'bytes=0-' + (PROBE_BYTES - 1));
+                xhr.onreadystatechange = function () {
+                    if (!xhr || xhr.readyState !== 4) return;
+                    if (xhr.status !== 200 && xhr.status !== 206) {
+                        finish(null);
+                        return;
+                    }
+
+                    finish(imageDimensions(xhr.response));
+                };
+                xhr.onerror = function () { finish(null); };
+                timer = setTimeout(function () { finish(null); }, PROBE_TIMEOUT_MS);
+                xhr.send();
+            } catch (e) {
+                finish(null);
+            }
+        });
+    }
+
+    /**
+     * The picture a size would write: the URL its ladder picks, and the size
+     * that image really is. `null` when the archive will not say.
+     */
+    async function measureAsync(index, sizeKey) {
+        var chosen = chooseImage(index, sizeKey);
+
+        if (!chosen || !chosen.url) return null;
+
+        var size = await probeSizeAsync(chosen.url);
+
+        if (!size || !size.width || !size.height) return null;
+
+        return {
+            url: chosen.url,
+            size: chosen.size,
+            requested: sizeKey,
+            width: size.width,
+            height: size.height
+        };
+    }
+
+    /**
+     * Records the picture a size wrote, so a later size of the same press can
+     * be told apart from it. Both halves record: a folder-only size never
+     * reaches the end of the tag half.
+     */
+    function rememberPicture(pictures, picture, sizeKey, name) {
+        if (!picture) return;
+
+        pictures.push({
+            size: sizeKey,
+            width: picture.width,
+            height: picture.height,
+            name: name || ''
+        });
+    }
+
+    /** The size this press already wrote whose picture is this one, or bigger. */
+    function repeatedSize(picture, pictures) {
+        for (var i = 0; i < pictures.length; i++) {
+            if (pictures[i].width >= picture.width && pictures[i].height >= picture.height) {
+                return pictures[i];
+            }
+        }
+
+        return null;
+    }
+
     /** The release group's own archive, asked once and cached under its key. */
     async function fetchGroupIndexAsync(groupId) {
         var id = normalizeReleaseId(groupId);
@@ -1027,8 +1229,12 @@
         // it is the file this write uses.
         var downloads = (plan && plan.preloaded) || {};
         var usedNames = {};
+        // What this press has written so far, and how big each picture is, so a
+        // later size can be told apart from the one already on disk.
+        var pictures = [];
+        var wanted = (choices || []).length;
 
-        for (var c = 0; c < (choices || []).length; c++) {
+        for (var c = 0; c < wanted; c++) {
             var choice = choices[c] || {};
             var sizeKey = choice.size;
             // `both` writes the same downloaded bytes twice: into the tag on
@@ -1061,6 +1267,28 @@
                 continue;
             }
 
+            // Two sizes of one press can be one picture: the archive's `1200`
+            // thumbnail for a 500 px image is the 500 px file under another
+            // name, and an index with no `1200` steps up to an original that is
+            // 500 px too. Ask each size what it really is before doing any of
+            // its work, and write nothing for a picture this press already
+            // saved (0.9.0-rc17).
+            var picture = null;
+
+            if (wanted > 1) {
+                picture = await measureAsync(index, sizeKey);
+
+                var repeat = picture ? repeatedSize(picture, pictures) : null;
+
+                if (repeat) {
+                    result.refused = 'same-art';
+                    result.duplicates = repeat.size;
+                    result.duplicateName = repeat.name || '';
+                    result.picture = picture.width + '\u00d7' + picture.height;
+                    continue;
+                }
+            }
+
             try {
                 var saved = null;
 
@@ -1084,6 +1312,7 @@
                     // its tags are left exactly as they were.
                     if (!wantsTag) {
                         result.written = 1;
+                        rememberPicture(pictures, picture, sizeKey, result.name);
                         continue;
                     }
                 }
@@ -1154,6 +1383,11 @@
                         });
                     }
                 }
+
+                // Only a size that really wrote something can be repeated: a
+                // press whose tracks all kept their own cover wrote nothing to
+                // hand a later size.
+                if (result.written) rememberPicture(pictures, picture, sizeKey, result.name);
             } catch (e) {
                 result.refused = (e && e.mbzCode) ? e.mbzCode : 'download';
                 result.message = String(e && e.message ? e.message : e);
@@ -1180,6 +1414,7 @@
         describeIndex: describeIndex,
         frontImage: frontImage,
         chooseImage: chooseImage,
+        imageDimensions: imageDimensions,
         sizeLadder: sizeLadder,
         fileNameFor: fileNameFor,
         proposeFolder: proposeFolder,

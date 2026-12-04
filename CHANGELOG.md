@@ -11,6 +11,17 @@ release has artwork; the images themselves come from a second host, with its own
 URLs, its own failures and its own storage model in MediaMonkey — and where each
 size goes is yours to decide.
 
+- **A 1200 that is the 500 px picture is not saved twice.** Plenty of releases
+  carry only a 500 px scan, and the archive still answers a `1200` URL for them
+  — with the very bytes of the 500 px thumbnail under another name; an older
+  index lists no `1200` at all, so the size steps up to an original that is
+  500 px too. With 500 and 1200 both set to **Into the album folder**, the press
+  wrote two files of one picture. Each size's picture is now read from its own
+  header first — a ranged request of a few kilobytes — and a size that is no
+  bigger than one this press already saved is neither downloaded again nor
+  written: the status line names the size and the file that hold the picture. A
+  size that really is bigger is written as before, and a probe that cannot read
+  the picture makes no difference.
 - **A folder size is a download into the folder, not a cover on a track.** 500
   and 1200 both set to **Into the album folder** saved the first file and then
   left the window on "Writing the cover art..." with the ring turning, and the

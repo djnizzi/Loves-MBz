@@ -973,7 +973,12 @@ result line; neither runs the other's work.
    press, which left the window on its spinner and the 1200 unwritten (rc15).
    Two folder sizes that resolve to the same file name: the first is written,
    the second is refused and both are named. Every download is bounded, so a
-   transfer that stops answering is a sentence in the status line.
+   transfer that stops answering is a sentence in the status line. A size the
+   archive answers with a picture no bigger than one this press already wrote
+   is that picture: it is neither downloaded for a second time nor written, and
+   the report names the size and the file that hold it. The picture's own
+   header is asked for its pixel size first, with a ranged request, because a
+   500 px scan is still served at a `1200` URL.
 4. **Nothing is replaced by default.** A track whose cover list already holds a
    front cover is skipped and counted unless the replace tick is set — the same
    rule as the field table's "already matches" rows. A file of that name already
@@ -1085,6 +1090,10 @@ selected files are two entries with their counts, exactly as for an album.
 - the names: a typed extension is kept, a missing one is added from the image
   type, a separator or `..` falls back to the default, and two folder sizes with
   one name write only the first;
+- the pictures: a `1200` that answers with the 500 px file is refused with the
+  size and the file that hold it, a genuine 1200 is written, an index with no
+  `1200` whose original is small is refused too, and a probe that cannot read
+  the picture writes the size as before;
 - the scope: `mbzArt.js` writes no `Albums` or `Artists` row, never calls
   `applyCovers2AlbumAsync` or `setAlbumGuidAsync`, and the tab writes no cover
   setting — so a `tagOnly` file gets its art in its own tag or folder and the
@@ -1092,7 +1101,7 @@ selected files are two entries with their counts, exactly as for an album.
 
 ### Checklist
 
-Built as `0.9.0-rc16` on 2026-12-03; the MediaMonkey checks at the end of this
+Built as `0.9.0-rc17` on 2026-12-04; the MediaMonkey checks at the end of this
 list are still open.
 
 - [x] `mbzArt.js`: index, image choice, size fallback, the setting, the download
@@ -1111,6 +1120,10 @@ list are still open.
       needed stalled the second size of a press (rc15).
 - [x] Every image download is bounded: a transfer that stops answering is
       reported for that size instead of leaving the window on its ring.
+- [x] A size that is the picture this press already saved is refused before
+      anything is written: its own header is read with a ranged request (the
+      archive lists a `1200` for a 500 px image and answers it with the 500 px
+      bytes), and the status line names the size and the file that hold it.
 - [x] A tick is the user's answer: a redraw after the preview lands reads the
       rows on screen first, so an unticked size stays unwritten.
 - [x] **Replace a file of that name already in the album folder**: off by

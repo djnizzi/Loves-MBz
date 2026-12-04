@@ -88,7 +88,7 @@ assert.doesNotMatch(artCode, /dropCoverAsync|cover-stuck/,
     'and no cover is added only to be taken back off');
 assert.match(artCode, /async function saveFileAsync[\s\S]{0,2400}?downloadIntoAsync\(url, place\.path, sizeKey\)/,
     'the image is downloaded straight into the file the size names');
-assert.match(artCode, /if \(!wantsTag\) \{\s*result\.written = 1;\s*continue;/,
+assert.match(artCode, /if \(!wantsTag\) \{\s*result\.written = 1;\s*rememberPicture\(pictures, picture, sizeKey, result\.name\);\s*continue;/,
     'a folder-only size touches no track and commits nothing');
 
 // `checkExistence` false did not replace either: the host still wrote
@@ -112,6 +112,24 @@ assert.match(artCode, /function boundedAsync\(work, ms, message\)/,
 assert.match(artCode, /boundedAsync\(utils\.web\.getURLContentAsync\(url, \{/,
     'a stalled image is a sentence in the status line, not a spinner');
 assert.match(artCode, /fetch\.awaitSlotAsync\(/, 'the archive request must take a slot');
+
+// Two sizes of one press can be one picture: the archive lists a `1200` for an
+// image that is 500 px wide and answers that URL with the 500 px bytes, and an
+// older index lists no `1200` at all, so the size steps up to a small original.
+// The only field that says so is the picture's own header, read with a range
+// request before the size's work (0.9.0-rc17).
+assert.strictEqual(typeof art.imageDimensions, 'function', 'the picture\'s own header is read');
+assert.match(artCode, /setRequestHeader\('Range', 'bytes=0-'/,
+    'and only its first kilobytes are asked for');
+assert.match(artCode, /var repeat = picture \? repeatedSize\(picture, pictures\) : null/,
+    'a size is compared with the pictures this press already saved');
+assert.match(artCode, /result\.refused = 'same-art'/, 'and the repeat is refused, not written');
+assert.match(artCode, /function rememberPicture\(pictures, picture, sizeKey, name\)/,
+    'each half records the picture it wrote');
+assert.match(artCode, /if \(!wantsTag\) \{\s*result\.written = 1;\s*rememberPicture\(pictures, picture, sizeKey, result\.name\);/,
+    'the folder-only half included, which never reaches the end of the tag half');
+assert.match(artCode, /if \(result\.written\) rememberPicture\(pictures, picture, sizeKey, result\.name\);/,
+    'and only a size that really wrote something can be repeated');
 
 /* -------------------------------------------------------------------------- *
  * The setting
@@ -235,6 +253,25 @@ assert.strictEqual(art.chooseImage({ images: [{
     approved: true, front: false, image: 'https://archive.org/original.png', thumbnails: {}
 }] }, '500').size, 'original', 'with no thumbnail at all the original is used');
 assert.strictEqual(art.chooseImage({ images: [] }, '500'), null, 'no image, no choice');
+
+// The picture's own header is what a size can be told apart by: PNG says it in
+// IHDR, JPEG in the frame header after its markers.
+const jpegOf = (width, height) => Buffer.from([
+    0xFF, 0xD8,
+    0xFF, 0xE0, 0x00, 0x10, 0x4A, 0x46, 0x49, 0x46, 0x00, 0x01, 0x01, 0x00, 0x00, 0x01, 0x00, 0x01, 0x00, 0x00,
+    0xFF, 0xC0, 0x00, 0x11, 0x08, (height >> 8) & 0xFF, height & 0xFF, (width >> 8) & 0xFF, width & 0xFF,
+    3, 1, 0x22, 0x00, 2, 0x11, 1, 3, 0x11, 1
+]);
+
+assert.deepStrictEqual(art.imageDimensions(jpegOf(1200, 1201)), { width: 1200, height: 1201 },
+    'a JPEG names its size in the frame header');
+assert.deepStrictEqual(art.imageDimensions(Buffer.from([
+    0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52,
+    0, 0, 0x04, 0xB0, 0, 0, 0x04, 0xB1
+])), { width: 1200, height: 1201 }, 'and a PNG in IHDR');
+assert.strictEqual(art.imageDimensions(Buffer.from('not an image at all, just some bytes.')), null,
+    'bytes that are no image say nothing');
+assert.strictEqual(art.imageDimensions(null), null, 'and neither does no answer');
 
 assert.deepStrictEqual(art.parseIndex({ images: [{ approved: true, thumbnails: { small: 'a', large: 'b' } }] })
     .images[0].thumbnails['250'], 'a', 'the deprecated `small` alias reads as 250');
@@ -799,12 +836,27 @@ const artIndex = art.parseIndex({ images: [{
         release: 'https://musicbrainz.org/release/' + sourceMbid
     });
 
+    // The archive's images, as the size probe reads them: the URL is answered
+    // with a JPEG header of the pixels that picture really has. A URL left out
+    // is a 404, which is a probe that cannot say.
+    const imageAnswers = new Map();
+
+    function jpegHeader(width, height) {
+        return new Uint8Array([
+            0xFF, 0xD8,
+            0xFF, 0xE0, 0x00, 0x10, 0x4A, 0x46, 0x49, 0x46, 0x00, 0x01, 0x01, 0x00, 0x00, 0x01, 0x00, 0x01, 0x00, 0x00,
+            0xFF, 0xC0, 0x00, 0x11, 0x08, (height >> 8) & 0xFF, height & 0xFF, (width >> 8) & 0xFF, width & 0xFF,
+            3, 1, 0x22, 0x00, 2, 0x11, 1, 3, 0x11, 1
+        ]);
+    }
+
     // The archive is asked through the same queue and spacing the add-on uses,
     // so the stub keeps those two entry points and answers from the table.
     function FakeArchiveRequest() {
         this.readyState = 0;
         this.status = 0;
         this.responseText = '';
+        this.response = null;
         this.headers = {};
     }
 
@@ -812,6 +864,18 @@ const artIndex = art.parseIndex({ images: [{
     FakeArchiveRequest.prototype.setRequestHeader = function (name, value) { this.headers[name] = value; };
     FakeArchiveRequest.prototype.abort = function () {};
     FakeArchiveRequest.prototype.send = function () {
+        // An image is answered as bytes, the way the size probe reads it: a JPEG
+        // header with the pixels that picture really has.
+        const picture = imageAnswers.get(this.url);
+
+        if (picture) {
+            this.status = 206;
+            this.response = jpegHeader(picture.width, picture.height);
+            this.readyState = 4;
+            if (this.onreadystatechange) this.onreadystatechange();
+            return;
+        }
+
         archiveCalls.push(this.url);
 
         const answer = archiveAnswers.get(this.url);
@@ -986,6 +1050,118 @@ const artIndex = art.parseIndex({ images: [{
     assert.deepStrictEqual(twoSizes[1].added, [],
         'the other track is never asked for a cover');
     assert.strictEqual(twoSizes[1].commits, 0);
+
+    // The archive's `1200` can be the `500` under another name: it lists a
+    // `1200` thumbnail for a 500 px image and answers that URL with the very
+    // bytes of the 500 px file. A press that asks for both writes one picture,
+    // once, and says which file holds it (0.9.0-rc17).
+    const smallIndex = art.parseIndex({ images: [{
+        approved: true,
+        front: true,
+        image: 'https://archive.org/small.png',
+        thumbnails: {
+            '500': 'https://archive.org/small-500.jpg',
+            '1200': 'https://archive.org/small-1200.jpg'
+        }
+    }] });
+
+    imageAnswers.set('https://archive.org/small-500.jpg', { width: 500, height: 499 });
+    imageAnswers.set('https://archive.org/small-1200.jpg', { width: 500, height: 499 });
+
+    folderFiles.clear();
+    downloads.length = 0;
+
+    const smallRun = await art.applyCoverAsync(
+        { index: smallIndex, tracks: [fakeTrack('C:\\Music\\A\\40.mp3')], folder: 'C:\\Music\\A' },
+        [
+            { size: '500', where: 'folder', name: 'cover-500' },
+            { size: '1200', where: 'folder', name: 'cover-1200' }
+        ]
+    );
+
+    assert.deepStrictEqual(smallRun.choices.map((choice) => choice.written), [1, 0],
+        'the second size is not written: it is the picture the first one saved');
+    assert.strictEqual(smallRun.choices[1].refused, 'same-art');
+    assert.strictEqual(smallRun.choices[1].duplicates, '500',
+        'and it names the size that holds the picture');
+    assert.strictEqual(smallRun.choices[1].duplicateName, 'cover-500.jpg');
+    assert.deepStrictEqual(downloads.map((entry) => entry.file),
+        ['C:\\Music\\A\\cover-500.jpg'], 'so the picture is downloaded once and written once');
+    assert.ok(!folderFiles.has('C:\\Music\\A\\cover-1200.jpg'),
+        'and no second file is left behind');
+
+    // A size that really is bigger is written: the probe says so.
+    imageAnswers.set('https://archive.org/big-500.jpg', { width: 500, height: 500 });
+    imageAnswers.set('https://archive.org/big-1200.jpg', { width: 1200, height: 1200 });
+
+    const bigIndex = art.parseIndex({ images: [{
+        approved: true,
+        front: true,
+        image: 'https://archive.org/big.png',
+        thumbnails: {
+            '500': 'https://archive.org/big-500.jpg',
+            '1200': 'https://archive.org/big-1200.jpg'
+        }
+    }] });
+
+    folderFiles.clear();
+    downloads.length = 0;
+
+    const bigRun = await art.applyCoverAsync(
+        { index: bigIndex, tracks: [fakeTrack('C:\\Music\\A\\41.mp3')], folder: 'C:\\Music\\A' },
+        [
+            { size: '500', where: 'folder', name: 'cover-500' },
+            { size: '1200', where: 'folder', name: 'cover-1200' }
+        ]
+    );
+
+    assert.deepStrictEqual(bigRun.choices.map((choice) => choice.written), [1, 1],
+        'a size that really is bigger is written');
+    assert.deepStrictEqual(downloads.map((entry) => entry.file),
+        ['C:\\Music\\A\\cover-500.jpg', 'C:\\Music\\A\\cover-1200.jpg']);
+
+    // An index with no `1200` steps up to the original; when that is the 500 px
+    // picture too, the second size is still the picture already saved.
+    imageAnswers.set('https://archive.org/old-500.jpg', { width: 500, height: 500 });
+    imageAnswers.set('https://archive.org/old-original.jpg', { width: 491, height: 500 });
+
+    const oldIndex = art.parseIndex({ images: [{
+        approved: true,
+        front: true,
+        image: 'https://archive.org/old-original.jpg',
+        thumbnails: { '500': 'https://archive.org/old-500.jpg' }
+    }] });
+
+    folderFiles.clear();
+    downloads.length = 0;
+
+    const oldRun = await art.applyCoverAsync(
+        { index: oldIndex, tracks: [fakeTrack('C:\\Music\\A\\42.mp3')], folder: 'C:\\Music\\A' },
+        [
+            { size: '500', where: 'folder', name: 'cover-500' },
+            { size: '1200', where: 'folder', name: 'cover-1200' }
+        ]
+    );
+
+    assert.strictEqual(oldRun.choices[0].written, 1, 'the 500 is written');
+    assert.strictEqual(oldRun.choices[1].refused, 'same-art',
+        'and the original a missing 1200 steps up to is the same picture');
+
+    // A probe that cannot read the picture changes nothing: the size is written
+    // as it always was, never guessed away.
+    folderFiles.clear();
+    downloads.length = 0;
+
+    const unknownRun = await art.applyCoverAsync(
+        { index: artIndex, tracks: [fakeTrack('C:\\Music\\A\\43.mp3')], folder: 'C:\\Music\\A' },
+        [
+            { size: '500', where: 'folder', name: 'cover-500' },
+            { size: '1200', where: 'folder', name: 'cover-1200' }
+        ]
+    );
+
+    assert.deepStrictEqual(unknownRun.choices.map((choice) => choice.written), [1, 1],
+        'a size whose picture the probe could not read is written');
 
     // The overwrite tick replaces the file: `checkExistence` false did not do
     // that on the host, so the file of that name goes before the save.

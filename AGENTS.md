@@ -107,13 +107,20 @@ The contract:
    name in the album folder is kept too — the new one is written beside it as
    `cover_2.jpg`, numbered by the add-on itself and named that way in the report
    — unless the tab's overwrite tick is set, which deletes that file before the
-   download and refuses the size when the file will not go.
+   download and refuses the size when the file will not go. A size the archive
+   answers with a picture no bigger than one this press already wrote is that
+   picture: nothing is downloaded for it again and nothing is written, and the
+   report names the size and the file that hold it.
 7. **The bytes are never kept.** A size for the tag is downloaded into
    `getTempFilePathAsync` and deleted on the window's next open; the preview's
    file is the file the write uses. A folder size is downloaded into the album
-   folder, which is the file it was asked for. Every download is bounded
+   folder, which is the file it was asked for.    Every download is bounded
    (`boundedAsync`), so a transfer that stops answering is a sentence in the
-   status line rather than a ring that turns for ever. The close only lists what
+   status line rather than a ring that turns for ever. What a size really is,
+   is read from the image's own header (`imageDimensions`, over a ranged
+   request), because the archive lists a `1200` thumbnail for a 500 px image
+   and answers that URL with the 500 px bytes; a probe that cannot say (`null`)
+   leaves the size to be written as it always was. The close only lists what
    is left — see the next rule.
 8. **The close calls no host object.** `window.closeWindow`, `deleteFileAsync`
    and every other host API are for a window that is alive. Calling one from the
