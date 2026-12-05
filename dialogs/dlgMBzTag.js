@@ -25,10 +25,10 @@ localRequirejs('mbzMbgid');
  * carries its channel separately, so a test build names it there.
  */
 var ADDON_VERSION = '0.9.0';
-    var BUILD_CHANNEL = 'rc20';   // '' for a release build
+    var BUILD_CHANNEL = 'rc21';   // '' for a release build
 
 /* Filled in by tools/build-mmip.js; empty when the dialog runs from source. */
-var BUILD_TIME = '2026-12-05 11:58';
+var BUILD_TIME = '2026-12-05 14:04';
 
 /* Restored whenever a release finally loads, so an error note does not linger. */
 var DEFAULT_NOTE = _('Nothing is written until Apply. Closing the window writes nothing.');
@@ -3193,12 +3193,14 @@ function init(params) {
         var givenType = stored.givenType || '';
         // The tag's picture is the host's copy, so it can be another format
         // than the file it was handed. Say whose copy it is, instead of naming
-        // a PNG as if this window had written one (0.9.0-rc20).
+        // a PNG as if this window had written one; and say the format is the
+        // host's to choose, because it re-encodes whatever it is handed and no
+        // documented API sets how (0.9.0-rc20, rc21).
         var converted = tagType && givenType && tagType !== givenType;
         var said = '';
 
         if (converted) {
-            said = sprintf(_('MediaMonkey stored its own %s%s in the tag instead of the %s%s it was given'),
+            said = sprintf(_('MediaMonkey stored its own %s%s in the tag instead of the %s%s it was given; MediaMonkey writes and formats the tag picture itself'),
                 tagType, tag ? sprintf(_(' (%s)'), tag) : '',
                 givenType, given ? sprintf(_(' (%s)'), given) : '');
         } else if (tag) {

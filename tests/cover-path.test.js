@@ -748,6 +748,8 @@ assert.match(dialogCode, /function coverStoredText\(stored\)/,
     'the report has a sentence for the stored picture');
 assert.match(dialogCode, /if \(choice\.stored\)/,
     'and says it only for a size the press measured');
+assert.match(dialogCode, /writes and formats the tag picture itself/,
+    "a host that re-encodes is named as the host's own choice, not a format this window wrote");
 assert.match(artCode, /result\.stored = \{[\s\S]{0,240}?tagBytes:/,
     'the press records what the host stored, what it was given and the growth');
 assert.match(artCode, /function listCovers\(list\)/,

@@ -135,7 +135,12 @@ The contract:
    not an array: it is read through the `CoverList`'s own length and indexes
    (`listCovers`), and the picture a press measures is the cover it added
    (`addedCoverAsync`), never the first front cover the list happens to report
-   (rc20).
+   (rc20). MediaMonkey re-encodes what it stores: handed a 55.8 kB 500 px JPEG
+   named `mm_*.jpg` it still kept its own `image/png` of 293.0 kB, and no
+   documented API sets that — `Cover.pictureType` is read-only and
+   `addCoverAsync`/`move2TagAsync` take no format. The report says the stored
+   picture is the host's own, and the add-on never tries to make the tag copy
+   weigh what the file weighs (rc21).
    The close only lists what
    is left — see the next rule.
 8. **The close calls no host object.** `window.closeWindow`, `deleteFileAsync`
