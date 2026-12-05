@@ -25,10 +25,10 @@ localRequirejs('mbzMbgid');
  * carries its channel separately, so a test build names it there.
  */
 var ADDON_VERSION = '0.9.0';
-    var BUILD_CHANNEL = 'rc19';   // '' for a release build
+    var BUILD_CHANNEL = 'rc20';   // '' for a release build
 
 /* Filled in by tools/build-mmip.js; empty when the dialog runs from source. */
-var BUILD_TIME = '2026-12-05 11:37';
+var BUILD_TIME = '2026-12-05 11:58';
 
 /* Restored whenever a release finally loads, so an error note does not linger. */
 var DEFAULT_NOTE = _('Nothing is written until Apply. Closing the window writes nothing.');
@@ -3189,13 +3189,23 @@ function init(params) {
         var tag = sizeText(stored.tagBytes);
         var given = sizeText(stored.givenBytes);
         var grown = sizeText(stored.grown);
-        var type = stored.tagType ? sprintf(_(' as %s'), stored.tagType) : '';
+        var tagType = stored.tagType || '';
+        var givenType = stored.givenType || '';
+        // The tag's picture is the host's copy, so it can be another format
+        // than the file it was handed. Say whose copy it is, instead of naming
+        // a PNG as if this window had written one (0.9.0-rc20).
+        var converted = tagType && givenType && tagType !== givenType;
         var said = '';
 
-        if (tag) {
-            said = sprintf(_('MediaMonkey holds the tag copy%s at %s'), type, tag);
-        } else if (stored.tagType) {
-            said = sprintf(_('MediaMonkey holds the tag copy%s'), type);
+        if (converted) {
+            said = sprintf(_('MediaMonkey stored its own %s%s in the tag instead of the %s%s it was given'),
+                tagType, tag ? sprintf(_(' (%s)'), tag) : '',
+                givenType, given ? sprintf(_(' (%s)'), given) : '');
+        } else if (tag) {
+            said = sprintf(_('MediaMonkey holds the tag copy%s at %s'),
+                tagType ? sprintf(_(' as %s'), tagType) : '', tag);
+        } else if (tagType) {
+            said = sprintf(_('MediaMonkey holds the tag copy%s'), sprintf(_(' as %s'), tagType));
         }
 
         if (grown) {
@@ -3203,7 +3213,7 @@ function init(params) {
                 : sprintf(_('The file grew by %s'), grown);
         }
 
-        if (given) {
+        if (!converted && given) {
             said = said ? sprintf(_('%s; the image it was given is %s'), said, given)
                 : sprintf(_('The image the host was given is %s'), given);
         }
@@ -3247,6 +3257,11 @@ function init(params) {
                     parts.push(sprintf(_('Wrote %s into the tag on %s.'), label,
                         countLabel(choice.written, _('track'), _('tracks'))));
                 }
+            }
+
+            if (choice.replacedCovers) {
+                parts.push(sprintf(_('Replaced the front cover that was there on %s.'),
+                    countLabel(choice.replacedCovers, _('track'), _('tracks'))));
             }
 
             if (choice.stored) {

@@ -11,6 +11,17 @@ release has artwork; the images themselves come from a second host, with its own
 URLs, its own failures and its own storage model in MediaMonkey — and where each
 size goes is yours to decide.
 
+- **A replace replaces, and the report measures what was written.** The host's
+  cover list is a `CoverList`, not an array, and read as an array it held no
+  covers at all: a track whose front cover was already there was written to
+  again, and with the replace tick set the old picture stayed beside the new
+  one — so a press that had just stored a JPEG could go on reporting the PNG it
+  never touched. The list is now read through its own length and indexes, the
+  replace tick takes the front cover that was there off once the new one is on,
+  and the press measures the cover it just added rather than whichever the list
+  puts first. A host that still stores another format now says so plainly:
+  `MediaMonkey stored its own image/png (293.0 kB) in the tag instead of the
+  image/jpeg (55.8 kB) it was given.`
 - **The tag write is handed a file named for its image.** MediaMonkey writes
   the tag's picture from the file it is given, and a temp name says nothing
   about the JPEG in it: a 55.8 kB image went in and came back as a 293 kB PNG

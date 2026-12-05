@@ -1240,15 +1240,183 @@
         return cover.coverType === 0;
     }
 
-    async function coversOfAsync(track) {
-        if (!track || typeof track.loadCoverListAsync !== 'function') return [];
+    /**
+     * The host's cover list for a track, as the object it hands back.
+     *
+     * The object is kept rather than flattened, because a cover is taken off a
+     * track through it: `loadCoverListAsync` answers with a `CoverList`, whose
+     * `removeAsync` drops an artwork record, and a copy of it would drop
+     * nothing (0.9.0-rc20).
+     */
+    async function coverListAsync(track) {
+        if (!track || typeof track.loadCoverListAsync !== 'function') return null;
 
         try {
-            var list = await track.loadCoverListAsync();
-            return Array.isArray(list) ? list : [];
+            return await track.loadCoverListAsync();
+        } catch (e) {
+            return null;
+        }
+    }
+
+    /**
+     * The covers a list holds, in whatever shape the host hands it back.
+     *
+     * `loadCoverListAsync` answers with a `CoverList`, not an array: read as
+     * one it has a length and indexes, and nothing else. An array-only read saw
+     * no covers at all, so a track whose front cover was already there was
+     * written to again, and a press reported whichever cover the list happened
+     * to put first — which is how a JPEG could be written and still be called
+     * a PNG (0.9.0-rc20).
+     */
+    function listCovers(list) {
+        if (!list) return [];
+        if (Array.isArray(list)) return list.slice();
+
+        function read() {
+            var covers = [];
+            var length = 0;
+
+            try {
+                length = Number(list.length) || 0;
+            } catch (e) {
+                length = 0;
+            }
+
+            for (var i = 0; i < length; i++) {
+                var cover = null;
+
+                try {
+                    cover = (typeof list.getValue === 'function') ? list.getValue(i) : list[i];
+                } catch (e) {
+                    cover = null;
+                }
+
+                if (cover) covers.push(cover);
+            }
+
+            return covers;
+        }
+
+        // The host reads a list under its own lock; a list that will not lock
+        // is still read, because a cover list is never worth a failure.
+        if (typeof list.locked === 'function') {
+            var held = null;
+
+            try {
+                list.locked(function () { held = read(); });
+            } catch (e) {
+                held = null;
+            }
+
+            if (held) return held;
+        }
+
+        try {
+            return read();
         } catch (e) {
             return [];
         }
+    }
+
+    async function coversOfAsync(track) {
+        return listCovers(await coverListAsync(track));
+    }
+
+    /** What tells one cover on a track from another, when the host says. */
+    function coverKey(cover) {
+        if (!cover) return '';
+
+        try {
+            if (cover.persistentID) return 'p' + cover.persistentID;
+            if (cover.pictureDataHash) return 'h' + cover.pictureDataHash;
+            if (typeof cover.id === 'number' && cover.id > 0) return 'i' + cover.id;
+        } catch (e) {
+            return '';
+        }
+
+        return '';
+    }
+
+    /**
+     * The cover this press added, as the track's list holds it now: a front
+     * cover that was not there before the add, else the host's own handle for
+     * the new picture, else the first front cover.
+     *
+     * Measuring the first one measured whatever the track held — so a press
+     * that had just written a JPEG could go on reporting the PNG beside it.
+     */
+    async function addedCoverAsync(track, before, added) {
+        var after = await coversOfAsync(track);
+        var had = before || [];
+        var known = {};
+
+        had.forEach(function (cover) {
+            var key = coverKey(cover);
+            if (key) known[key] = true;
+        });
+
+        var fresh = after.filter(function (cover) {
+            if (!isFrontCover(cover)) return false;
+            if (had.indexOf(cover) !== -1) return false;
+
+            var key = coverKey(cover);
+
+            return !key || !known[key];
+        });
+
+        return fresh[0] || added || after.filter(isFrontCover)[0] || null;
+    }
+
+    /**
+     * Takes the front covers a track already had off it, once the new one is
+     * on.
+     *
+     * The replace tick means replace, not add a second: leaving the old picture
+     * in place left the track with two front covers, the old one still in the
+     * tag and still the first the list reports (0.9.0-rc20). The new picture is
+     * added first, so a track always has a cover even when the old one will not
+     * go.
+     */
+    async function removeFrontCoversAsync(list, covers) {
+        var removed = 0;
+
+        for (var i = 0; i < (covers || []).length; i++) {
+            if (!isFrontCover(covers[i])) continue;
+
+            try {
+                var answer;
+
+                if (list && typeof list.removeAsync === 'function') {
+                    answer = await list.removeAsync(covers[i]);
+                } else if (list && typeof list.remove === 'function') {
+                    answer = list.remove(covers[i]);
+                } else {
+                    continue;
+                }
+
+                // `0` is the list saying it did not hold that cover.
+                if (answer !== 0) removed++;
+            } catch (e) {
+                // A cover that will not go stays: the new picture is already
+                // on, and the report says what the host stored.
+            }
+        }
+
+        return removed;
+    }
+
+    /** The picture type a file name names, or '' when it names none. */
+    function typeOfPath(path) {
+        var match = IMAGE_EXT.exec(String(path || '').split('?')[0]);
+
+        if (!match) return '';
+
+        var name = match[0].slice(1).toLowerCase();
+
+        if (name === 'jpg') name = 'jpeg';
+        if (name === 'tif') name = 'tiff';
+
+        return 'image/' + name;
     }
 
     /**
@@ -1367,6 +1535,7 @@
                 file: '',
                 replaced: false,
                 stored: null,
+                replacedCovers: 0,
                 written: 0,
                 kept: 0,
                 skipped: 0,
@@ -1464,9 +1633,10 @@
                     var path = (track && track.path) || '';
 
                     try {
-                        var list = await coversOfAsync(track);
+                        var list = await coverListAsync(track);
+                        var present = listCovers(list);
 
-                        if (!replace && list.some(isFrontCover)) {
+                        if (!replace && present.some(isFrontCover)) {
                             result.kept++;
                             continue;
                         }
@@ -1496,20 +1666,29 @@
                             await cover.move2TagAsync();
                         }
 
+                        // The tick replaces: the front cover that was there goes
+                        // once the new one is on, so the tag holds one picture
+                        // and the report is about that picture.
+                        if (replace && present.some(isFrontCover)) {
+                            var gone = await removeFrontCoversAsync(list, present);
+
+                            if (gone) result.replacedCovers++;
+                        }
+
                         if (typeof track.commitAsync === 'function') await track.commitAsync();
 
                         if (!measured) {
                             measured = true;
 
-                            var listed = await coversOfAsync(track);
-                            var stored = listed.filter(isFrontCover)[0] || cover;
-                            var kept = await coverFactsAsync(stored);
+                            var stored = await addedCoverAsync(track, present, cover);
+                            var facts = await coverFactsAsync(stored);
                             var afterBytes = await fileBytesAsync(path);
 
                             result.stored = {
                                 givenBytes: givenBytes,
-                                tagBytes: kept.bytes,
-                                tagType: kept.type,
+                                givenType: typeOfPath(coverFile),
+                                tagBytes: facts.bytes,
+                                tagType: facts.type,
                                 grown: (beforeBytes && afterBytes > beforeBytes) ? afterBytes - beforeBytes : 0
                             };
                         }
@@ -1555,6 +1734,8 @@
         chooseImage: chooseImage,
         imageDimensions: imageDimensions,
         typedTempPath: typedTempPath,
+        typeOfPath: typeOfPath,
+        listCovers: listCovers,
         bytesOf: bytesOf,
         sizeLadder: sizeLadder,
         fileNameFor: fileNameFor,

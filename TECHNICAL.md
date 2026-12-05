@@ -785,7 +785,15 @@ path. `mbzFetch.js` supplies the queue (`enqueueAsync`), the spacing
   it writes — the file it was given (`getFileSizeAsync`), the picture the host
   names (`getSizeInfoAsync` and `pictureType`), and the growth of the track —
   and the report says them in one sentence, so a host that re-encodes an image
-  is visible instead of assumed. Failures are collected
+  is visible instead of assumed. A track's covers are the host's list, not an
+  array: `loadCoverListAsync` answers with a `CoverList`, whose `length` and
+  `getValue` are read under its `locked` (`listCovers`), and whose `removeAsync`
+  deletes a cover — read as an array it held nothing, so a front cover that was
+  already there was never seen (rc20). With `plan.replace` the front covers that
+  were there are taken off after the new picture is on, so a replace leaves one
+  cover, and what is measured is `addedCoverAsync`'s cover — a front cover that
+  was not in the list before the add — with `givenType` (the file's own name)
+  letting the report say when the host's copy is another format. Failures are collected
   per track and per size, and the window reports them in one line per
   destination. Temp files are deleted on the window's next open, never from the
   close itself — a host call while MediaMonkey tears the page down (`unload`)

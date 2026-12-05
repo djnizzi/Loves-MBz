@@ -107,7 +107,10 @@ The contract:
    name in the album folder is kept too — the new one is written beside it as
    `cover_2.jpg`, numbered by the add-on itself and named that way in the report
    — unless the tab's overwrite tick is set, which deletes that file before the
-   download and refuses the size when the file will not go. A size the archive
+   download and refuses the size when the file will not go. With the replace
+   tick set the front cover that is there is taken off the track through the
+   list's own `removeAsync`, once the new picture is on: replacing leaves one
+   cover, it does not join two. A size the archive
    answers with a picture no bigger than one this press already wrote is that
    picture: nothing is downloaded for it again and nothing is written, and the
    report names the size and the file that hold it.
@@ -128,7 +131,11 @@ The contract:
    tag copy as the file it was given when the host was the one that wrote it.
    The file handed over is named for the image it holds (`typedTempPath`):
    MediaMonkey reads the picture's type from that name, and a temp name that
-   said nothing came back as a PNG (rc18).
+   said nothing came back as a PNG (rc18). A track's covers are the host's list,
+   not an array: it is read through the `CoverList`'s own length and indexes
+   (`listCovers`), and the picture a press measures is the cover it added
+   (`addedCoverAsync`), never the first front cover the list happens to report
+   (rc20).
    The close only lists what
    is left — see the next rule.
 8. **The close calls no host object.** `window.closeWindow`, `deleteFileAsync`

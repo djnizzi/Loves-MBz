@@ -1102,6 +1102,11 @@ selected files are two entries with their counts, exactly as for an album.
   the image's own extension (`typedTempPath`), because MediaMonkey writes the
   tag's picture from that file and a temp name that says nothing came back as a
   PNG;
+- the old front cover: the host's `CoverList` is read through its own length
+  and indexes, and the replace tick takes the cover that was there off through
+  its `removeAsync` once the new one is on — so a replace leaves one picture,
+  and the report measures the cover this press wrote rather than the first one
+  the list reports;
 - the scope: `mbzArt.js` writes no `Albums` or `Artists` row, never calls
   `applyCovers2AlbumAsync` or `setAlbumGuidAsync`, and the tab writes no cover
   setting — so a `tagOnly` file gets its art in its own tag or folder and the
@@ -1109,7 +1114,7 @@ selected files are two entries with their counts, exactly as for an album.
 
 ### Checklist
 
-Built as `0.9.0-rc19` on 2026-12-05; the MediaMonkey checks at the end of this
+Built as `0.9.0-rc20` on 2026-12-05; the MediaMonkey checks at the end of this
 list are still open.
 
 - [x] `mbzArt.js`: index, image choice, size fallback, the setting, the download

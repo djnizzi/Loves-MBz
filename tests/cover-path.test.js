@@ -750,6 +750,12 @@ assert.match(dialogCode, /if \(choice\.stored\)/,
     'and says it only for a size the press measured');
 assert.match(artCode, /result\.stored = \{[\s\S]{0,240}?tagBytes:/,
     'the press records what the host stored, what it was given and the growth');
+assert.match(artCode, /function listCovers\(list\)/,
+    'the host\'s cover list is read whatever shape it hands back');
+assert.match(artCode, /typeof list\.removeAsync === 'function'/,
+    'and the replace tick takes the old front cover off through that list');
+assert.match(artCode, /async function addedCoverAsync\(track, before, added\)/,
+    'the press measures the cover it added, not whichever the list puts first');
 assert.match(artCode, /getFileSizeAsync/,
     'the numbers are the host\'s own file sizes');
 assert.match(artCode, /typeof cover\.getSizeInfoAsync === 'function'/,
@@ -1017,6 +1023,8 @@ const artIndex = art.parseIndex({ images: [{
     // press measures both, once per size (0.9.0-rc18).
     assert.strictEqual(tagRun.choices[0].stored.givenBytes, IMAGE_BYTES,
         'the file the size downloaded is measured');
+    assert.strictEqual(tagRun.choices[0].stored.givenType, 'image/jpeg',
+        'with the format its own name says');
     assert.strictEqual(tagRun.choices[0].stored.tagBytes, IMAGE_BYTES,
         'and so is the picture the host says it stored');
     assert.strictEqual(tagRun.choices[0].stored.tagType, 'image/jpeg',
@@ -1048,6 +1056,7 @@ const artIndex = art.parseIndex({ images: [{
 
     assert.deepStrictEqual(convertedRun.choices[0].stored, {
         givenBytes: IMAGE_BYTES,
+        givenType: 'image/jpeg',
         tagBytes: TAG_BYTES,
         tagType: 'image/png',
         grown: TAG_BYTES
@@ -1088,6 +1097,95 @@ const artIndex = art.parseIndex({ images: [{
     );
 
     assert.strictEqual(replacedRun.choices[0].written, 1, 'the replace tick writes over it');
+
+    // The host's cover list is a `CoverList`, not an array: a length, indexes
+    // under its lock, and `removeAsync` to take a cover off the track. Read as
+    // an array it held nothing, so a front cover already there was never seen:
+    // the replace tick added a second picture and the report measured whichever
+    // the list put first — the PNG that was there, not the JPEG just written
+    // (0.9.0-rc20).
+    function fakeCoverList(covers) {
+        const items = covers.slice();
+
+        return {
+            get length() { return items.length; },
+            getValue: (index) => items[index],
+            locked: (func) => func(),
+            removeAsync: async function (cover) {
+                const at = items.indexOf(cover);
+                if (at < 0) return 0;
+                items.splice(at, 1);
+                return 1;
+            },
+            items: items
+        };
+    }
+
+    assert.strictEqual(art.listCovers([{ id: 1 }]).length, 1, 'an array is read as it is');
+    assert.strictEqual(art.listCovers(fakeCoverList([{ id: 1 }, { id: 2 }])).length, 2,
+        'a host list is read through its length and indexes');
+    assert.deepStrictEqual(art.listCovers(null), [], 'and no list is no covers');
+
+    const oldPng = {
+        coverType: 0,
+        coverStorage: 0,
+        pictureType: 'image/png',
+        persistentID: 'old-cover',
+        bytes: TAG_BYTES,
+        getSizeInfoAsync: async function () { return { size: this.bytes }; }
+    };
+    const hostList = fakeCoverList([oldPng]);
+    const hostTrack = {
+        path: 'C:\\Music\\A\\50.mp3',
+        commits: 0,
+        loadCoverListAsync: async () => hostList,
+        addCoverAsync: async function (coverFile) {
+            const cover = fakeCover(1);
+            cover.source = coverFile;
+            cover.persistentID = 'new-cover';
+            hostList.items.push(cover);
+            return cover;
+        },
+        commitAsync: async function () { this.commits++; }
+    };
+
+    const hostListRun = await art.applyCoverAsync(
+        { index: artIndex, tracks: [hostTrack], replace: true },
+        [{ size: '500', where: 'tag', name: 'cover-500' }]
+    );
+
+    assert.strictEqual(hostListRun.choices[0].written, 1);
+    assert.strictEqual(hostListRun.choices[0].replacedCovers, 1,
+        'the front cover that was there is replaced, not joined');
+    assert.strictEqual(hostList.items.length, 1, 'so the track is left with one front cover');
+    assert.strictEqual(hostList.items[0].pictureType, 'image/jpeg',
+        'the picture this press wrote');
+    assert.strictEqual(hostListRun.choices[0].stored.tagType, 'image/jpeg',
+        'and the report measures that picture, not the PNG it replaced');
+    assert.strictEqual(hostListRun.choices[0].stored.tagBytes, IMAGE_BYTES);
+    assert.strictEqual(hostListRun.choices[0].stored.givenType, 'image/jpeg');
+    assert.strictEqual(hostTrack.commits, 1, 'one commit, after the swap');
+
+    // A front cover the host's own list holds keeps the track unless the tick
+    // is set: the list has to be read for that to be seen at all.
+    const keptList = fakeCoverList([{ coverType: 0, pictureType: 'image/png', bytes: TAG_BYTES }]);
+    const keptTrack = {
+        path: 'C:\\Music\\A\\51.mp3',
+        commits: 0,
+        loadCoverListAsync: async () => keptList,
+        addCoverAsync: async () => { throw new Error('a kept cover must not be added to'); },
+        commitAsync: async function () { this.commits++; }
+    };
+
+    const keptListRun = await art.applyCoverAsync(
+        { index: artIndex, tracks: [keptTrack], replace: false },
+        [{ size: '500', where: 'tag', name: 'cover-500' }]
+    );
+
+    assert.strictEqual(keptListRun.choices[0].kept, 1,
+        'a front cover the host list holds is seen and kept');
+    assert.strictEqual(keptListRun.choices[0].written, 0);
+    assert.strictEqual(keptTrack.commits, 0, 'and the track is not committed');
 
     // A format that cannot hold an image is skipped, never written elsewhere.
     const wav = fakeTrack('C:\\Music\\A\\04.wav', [{ coverType: 0 }]);
