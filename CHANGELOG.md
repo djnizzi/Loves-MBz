@@ -11,6 +11,14 @@ release has artwork; the images themselves come from a second host, with its own
 URLs, its own failures and its own storage model in MediaMonkey — and where each
 size goes is yours to decide.
 
+- **The tag write is handed a file named for its image.** MediaMonkey writes
+  the tag's picture from the file it is given, and a temp name says nothing
+  about the JPEG in it: a 55.8 kB image went in and came back as a 293 kB PNG
+  inside the tag. The image a size downloads for the tag is now written under
+  its own extension — `mm_1234.jpg` rather than `mm_1234` — so the host is
+  handed a file that names what it holds. The bytes are the same download; a
+  host that still keeps a PNG stays visible in the status line, which goes on
+  reporting the format and the size it kept beside the file it was given.
 - **The tag's copy is measured, not assumed.** MediaMonkey writes the tag's
   picture from its own store, so the bytes in a tag are the host's, not
   necessarily the bytes of the file the size downloaded — a 47 kB 500 px JPEG

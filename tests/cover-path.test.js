@@ -284,6 +284,19 @@ assert.strictEqual(art.bytesOf('1.5 MB'), 1572864, 'both units the host may use'
 assert.strictEqual(art.bytesOf(null), 0, 'nothing at all is no number');
 assert.strictEqual(art.bytesOf({}), 0);
 
+// A temp name says nothing about the picture in it, and the host writes the
+// tag from the file it is handed (0.9.0-rc19).
+assert.strictEqual(art.typedTempPath('C:\\Temp\\mm_778812', 'https://archive.org/front-500.jpg'),
+    'C:\\Temp\\mm_778812.jpg', 'a nameless temp file gets the image\'s extension');
+assert.strictEqual(art.typedTempPath('C:\\Temp\\cover.jpg', 'https://archive.org/front-500.jpg'),
+    'C:\\Temp\\cover.jpg', 'a name that already says JPEG is left alone');
+assert.strictEqual(art.typedTempPath('C:\\Temp\\cover.png', 'https://archive.org/front-500.jpg'),
+    'C:\\Temp\\cover.jpg', 'another image\'s extension is replaced, not added to');
+assert.strictEqual(art.typedTempPath('C:\\Temp\\art.png', 'https://archive.org/front.png?sig=1'),
+    'C:\\Temp\\art.png', 'a query on the URL does not hide the type');
+assert.strictEqual(art.typedTempPath('C:\\Temp\\art', 'https://archive.org/front'),
+    'C:\\Temp\\art.jpg', 'a URL with no type is a JPEG, as the archive\'s images are');
+
 assert.deepStrictEqual(art.parseIndex({ images: [{ approved: true, thumbnails: { small: 'a', large: 'b' } }] })
     .images[0].thumbnails['250'], 'a', 'the deprecated `small` alias reads as 250');
 assert.strictEqual(art.parseIndex({ images: [{ approved: true, thumbnails: { large: 'b' } }] })
@@ -742,6 +755,14 @@ assert.match(artCode, /getFileSizeAsync/,
 assert.match(artCode, /typeof cover\.getSizeInfoAsync === 'function'/,
     'and the picture\'s size is asked of the cover, not assumed');
 
+// MediaMonkey writes the tag's picture from the file it is handed, so the file
+// it is handed is named for the image it holds: a temp name says nothing, and
+// the 55.8 kB JPEG came back as a 293 kB PNG inside the tag (0.9.0-rc19).
+assert.match(artCode, /function typedTempPath\(temp, url\)/,
+    'a temp file is named for the image its URL serves');
+assert.match(artCode, /return downloadIntoAsync\(url, typedTempPath\(file, url\), sizeKey\);/,
+    'and the tag half downloads into that name');
+
 // --------------------------------------------------------------------------
 // The write path, against fake tracks
 // --------------------------------------------------------------------------
@@ -1031,6 +1052,25 @@ const artIndex = art.parseIndex({ images: [{
         tagType: 'image/png',
         grown: TAG_BYTES
     }, 'what the host kept is recorded beside what it was given');
+
+    // The host is given the file under a name that says what the image is. The
+    // name a temp path carries says nothing, and that is what came back as a
+    // PNG in the tag (0.9.0-rc19).
+    const namelessTemp = global.app.utils.getTempFilePathAsync;
+    global.app.utils.getTempFilePathAsync = async () => 'C:\\Temp\\mm_778812';
+
+    const named = fakeTrack('C:\\Music\\A\\45.mp3');
+    const namedRun = await art.applyCoverAsync(
+        { index: artIndex, tracks: [named], replace: false },
+        [{ size: '500', where: 'tag', name: 'cover-500' }]
+    );
+
+    global.app.utils.getTempFilePathAsync = namelessTemp;
+
+    assert.strictEqual(named.added[0].source, 'C:\\Temp\\mm_778812.jpg',
+        'the host is handed a file named for the JPEG it holds');
+    assert.deepStrictEqual(namedRun.tempFiles, ['C:\\Temp\\mm_778812.jpg'],
+        'and that is the file the window sweeps');
 
     // A front cover already there is kept unless replace is ticked.
     const covered = fakeTrack('C:\\Music\\A\\03.mp3', [{ coverType: 0 }]);

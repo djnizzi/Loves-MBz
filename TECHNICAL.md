@@ -738,7 +738,11 @@ path. `mbzFetch.js` supplies the queue (`enqueueAsync`), the spacing
   `data-covers`, so the page carries no list of its own.
 - **The write.** `applyCoverAsync(plan, choices)` downloads each size once per
   call (`utils.web.getURLContentAsync` into `getTempFilePathAsync()`, with our
-  `User-Agent`), so no image bytes pass through the dialog's JavaScript. Every
+  `User-Agent`), so no image bytes pass through the dialog's JavaScript. The
+  temp name is `typedTempPath`'s: the image's own extension from the URL
+  (`.jpg` for the archive's thumbnails), because MediaMonkey writes the tag's
+  picture from the file it is handed and a nameless temp file came back as a PNG
+  (rc18: 55.8 kB given, 293 kB PNG kept). Every
   download is bounded (`boundedAsync`: 60 s, 180 s for the original), because
   `getURLContentAsync` has no timeout of its own and a stalled transfer left the
   tab on its ring with nothing said (rc15). Into

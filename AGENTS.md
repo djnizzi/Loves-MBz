@@ -126,6 +126,9 @@ The contract:
    `pictureType`) against the file the size downloaded (`getFileSizeAsync`) and
    the track's growth, and says all three in the status line; never report a
    tag copy as the file it was given when the host was the one that wrote it.
+   The file handed over is named for the image it holds (`typedTempPath`):
+   MediaMonkey reads the picture's type from that name, and a temp name that
+   said nothing came back as a PNG (rc18).
    The close only lists what
    is left — see the next rule.
 8. **The close calls no host object.** `window.closeWindow`, `deleteFileAsync`

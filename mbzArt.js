@@ -944,6 +944,32 @@
         return file;
     }
 
+    /*
+     * The name the host is given the picture under.
+     *
+     * `getTempFilePathAsync` names a temp file, not an image, and MediaMonkey
+     * writes the tag's picture from the file it is handed: a 55.8 kB JPEG given
+     * to it under a name that says nothing came back as a 293 kB PNG inside the
+     * tag (0.9.0-rc18). So the file the tag half is given is named for the
+     * image its URL serves; the bytes are still the download's own.
+     *
+     * A temp name that already carries that extension is left alone; one with
+     * another image's extension has it replaced, so `.png` never sits over JPEG
+     * bytes; one with no image extension at all gets the extension appended.
+     */
+    function typedTempPath(temp, url) {
+        var path = String(temp || '');
+        if (!path) return path;
+
+        var match = IMAGE_EXT.exec(String(url || '').split('?')[0]);
+        var extension = match ? match[0].toLowerCase() : '.jpg';
+        var current = IMAGE_EXT.exec(path);
+
+        if (current && current[0].toLowerCase() === extension) return path;
+
+        return (current ? path.slice(0, path.length - current[0].length) : path) + extension;
+    }
+
     /** One download into a temp file, for the tag half and the preview. */
     async function downloadAsync(url, sizeKey) {
         var utils = hostUtils();
@@ -955,7 +981,9 @@
         var file = await utils.getTempFilePathAsync();
         if (!file) throw makeError(_('MediaMonkey could not give the artwork a temp file.'), 'no-temp-file');
 
-        return downloadIntoAsync(url, file, sizeKey);
+        // The tag's copy is written from this file, so it carries the image's
+        // own name before the host ever sees it (0.9.0-rc19).
+        return downloadIntoAsync(url, typedTempPath(file, url), sizeKey);
     }
 
     /**
@@ -1526,6 +1554,7 @@
         frontImage: frontImage,
         chooseImage: chooseImage,
         imageDimensions: imageDimensions,
+        typedTempPath: typedTempPath,
         bytesOf: bytesOf,
         sizeLadder: sizeLadder,
         fileNameFor: fileNameFor,

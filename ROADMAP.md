@@ -1098,6 +1098,10 @@ selected files are two entries with their counts, exactly as for an album.
   host says it stored (size and format) and the growth of the track — with a
   host that re-encodes the image recorded as 47 kB given and 273 kB of PNG
   stored — and a folder-only size records none of it, because it writes no tag;
+- the name the host is given: the file a tag size downloads is written under
+  the image's own extension (`typedTempPath`), because MediaMonkey writes the
+  tag's picture from that file and a temp name that says nothing came back as a
+  PNG;
 - the scope: `mbzArt.js` writes no `Albums` or `Artists` row, never calls
   `applyCovers2AlbumAsync` or `setAlbumGuidAsync`, and the tab writes no cover
   setting — so a `tagOnly` file gets its art in its own tag or folder and the
@@ -1105,7 +1109,7 @@ selected files are two entries with their counts, exactly as for an album.
 
 ### Checklist
 
-Built as `0.9.0-rc18` on 2026-12-04; the MediaMonkey checks at the end of this
+Built as `0.9.0-rc19` on 2026-12-05; the MediaMonkey checks at the end of this
 list are still open.
 
 - [x] `mbzArt.js`: index, image choice, size fallback, the setting, the download
@@ -1175,6 +1179,9 @@ list are still open.
       list read through their own `then` rather than `window.localPromise` (rc2
       threw *promise.then1 is not a function*), and the preview started rather
       than returned into the index's chain.
+- [x] The tag write is handed a file named for its image (rc19): the temp name
+      said nothing about the JPEG in it, and MediaMonkey wrote a 293 kB PNG
+      into the tag for a 55.8 kB image.
 - [x] `tests/cover-path.test.js` written, `tests/tag-path.test.js` updated to
       four tabs, and the packager runs both.
 - [x] `AGENTS.md`, `TECHNICAL.md` and `README.md` describe the second write path
