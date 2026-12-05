@@ -1338,15 +1338,14 @@
     }
 
     /**
-     * The cover this press added, as the track's list holds it now: a front
+     * The cover this press added, out of the covers a list holds now: a front
      * cover that was not there before the add, else the host's own handle for
      * the new picture, else the first front cover.
      *
      * Measuring the first one measured whatever the track held — so a press
      * that had just written a JPEG could go on reporting the PNG beside it.
      */
-    async function addedCoverAsync(track, before, added) {
-        var after = await coversOfAsync(track);
+    function addedFrom(before, after, added) {
         var had = before || [];
         var known = {};
 
@@ -1355,7 +1354,7 @@
             if (key) known[key] = true;
         });
 
-        var fresh = after.filter(function (cover) {
+        var fresh = (after || []).filter(function (cover) {
             if (!isFrontCover(cover)) return false;
             if (had.indexOf(cover) !== -1) return false;
 
@@ -1364,7 +1363,42 @@
             return !key || !known[key];
         });
 
-        return fresh[0] || added || after.filter(isFrontCover)[0] || null;
+        return fresh[0] || added || (after || []).filter(isFrontCover)[0] || null;
+    }
+
+    /**
+     * Whether two covers are the same artwork: the object itself, or the key
+     * the host names it by when the list hands back another object for it.
+     */
+    function sameCover(a, b) {
+        if (!a || !b) return false;
+        if (a === b) return true;
+
+        var keyA = coverKey(a);
+        var keyB = coverKey(b);
+
+        return !!keyA && !!keyB && keyA === keyB;
+    }
+
+    /**
+     * The cover this press added, and every front cover the track holds now.
+     *
+     * The count is what tells a report that measured the wrong picture from
+     * one whose host really stored another format: two front covers mean the
+     * old picture never went (0.9.0-rc22).
+     */
+    async function addedCoverInfoAsync(track, before, added) {
+        var after = await coversOfAsync(track);
+
+        return {
+            cover: addedFrom(before, after, added),
+            frontCovers: after.filter(isFrontCover)
+        };
+    }
+
+    /** The cover this press added, as the track's list holds it now. */
+    async function addedCoverAsync(track, before, added) {
+        return (await addedCoverInfoAsync(track, before, added)).cover;
     }
 
     /**
@@ -1668,11 +1702,27 @@
 
                         // The tick replaces: the front cover that was there goes
                         // once the new one is on, so the tag holds one picture
-                        // and the report is about that picture.
-                        if (replace && present.some(isFrontCover)) {
-                            var gone = await removeFrontCoversAsync(list, present);
+                        // and the report is about that picture. The list read
+                        // before the add is not the list that holds the new
+                        // cover, and a cover taken off through it answered `0`
+                        // and stayed, so the track's list is read again here
+                        // (0.9.0-rc22).
+                        if (replace) {
+                            var nowList = await coverListAsync(track);
+                            var now = listCovers(nowList);
+                            var mine = addedFrom(present, now, cover);
 
-                            if (gone) result.replacedCovers++;
+                            if (mine) {
+                                var extras = now.filter(function (held) {
+                                    return isFrontCover(held) && !sameCover(held, mine);
+                                });
+
+                                if (extras.length) {
+                                    var gone = await removeFrontCoversAsync(nowList, extras);
+
+                                    if (gone) result.replacedCovers++;
+                                }
+                            }
                         }
 
                         if (typeof track.commitAsync === 'function') await track.commitAsync();
@@ -1680,8 +1730,8 @@
                         if (!measured) {
                             measured = true;
 
-                            var stored = await addedCoverAsync(track, present, cover);
-                            var facts = await coverFactsAsync(stored);
+                            var info = await addedCoverInfoAsync(track, present, cover);
+                            var facts = await coverFactsAsync(info.cover);
                             var afterBytes = await fileBytesAsync(path);
 
                             result.stored = {
@@ -1689,6 +1739,7 @@
                                 givenType: typeOfPath(coverFile),
                                 tagBytes: facts.bytes,
                                 tagType: facts.type,
+                                frontCovers: info.frontCovers.length,
                                 grown: (beforeBytes && afterBytes > beforeBytes) ? afterBytes - beforeBytes : 0
                             };
                         }

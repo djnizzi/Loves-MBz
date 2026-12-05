@@ -11,15 +11,15 @@ release has artwork; the images themselves come from a second host, with its own
 URLs, its own failures and its own storage model in MediaMonkey — and where each
 size goes is yours to decide.
 
-- **The tag picture is MediaMonkey's to size and format.** Handed a 55.8 kB
-  500 px JPEG under its own `.jpg` name, the host still kept its own
-  `image/png` of 293.0 kB in the tag: MediaMonkey re-encodes the picture it
-  stores, and no documented API chooses how — `Cover.pictureType` is read-only
-  and neither `addCoverAsync` nor `move2TagAsync` takes a format. The report
-  therefore names the host's picture and its own format, and says the tag
-  picture is written and formatted by MediaMonkey, not by the add-on, instead
-  of reading as though the tab had written a PNG. The download and the write
-  are unchanged; only MediaMonkey's own settings can change what it stores.
+- **The replace tick reads the list again after the add.** The list read
+  before the add is not the one that holds the new picture: a cover taken off
+  through it answered `0` and stayed, so a press that had just written a JPEG
+  could leave two front covers in the tag and go on reporting the PNG that was
+  there. The tick now reads the track's list after the add and takes off every
+  front cover but the one this press wrote, and a tag that still holds more
+  than one says so in the status line instead of naming a format. MediaMonkey's
+  own Artwork tab keeps a JPEG at its own size, so the report no longer claims
+  the host re-encodes whatever it is handed.
 
 - **A replace replaces, and the report measures what was written.** The host's
   cover list is a `CoverList`, not an array, and read as an array it held no

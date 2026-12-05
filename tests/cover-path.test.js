@@ -748,8 +748,10 @@ assert.match(dialogCode, /function coverStoredText\(stored\)/,
     'the report has a sentence for the stored picture');
 assert.match(dialogCode, /if \(choice\.stored\)/,
     'and says it only for a size the press measured');
-assert.match(dialogCode, /writes and formats the tag picture itself/,
-    "a host that re-encodes is named as the host's own choice, not a format this window wrote");
+assert.match(dialogCode, /stored\.frontCovers > 1/,
+    'a tag that kept a second front cover says so instead of naming a format');
+assert.match(artCode, /frontCovers: info\.frontCovers\.length/,
+    'and the press records how many front covers the tag holds after it');
 assert.match(artCode, /result\.stored = \{[\s\S]{0,240}?tagBytes:/,
     'the press records what the host stored, what it was given and the growth');
 assert.match(artCode, /function listCovers\(list\)/,
@@ -758,6 +760,10 @@ assert.match(artCode, /typeof list\.removeAsync === 'function'/,
     'and the replace tick takes the old front cover off through that list');
 assert.match(artCode, /async function addedCoverAsync\(track, before, added\)/,
     'the press measures the cover it added, not whichever the list puts first');
+assert.match(artCode, /var nowList = await coverListAsync\(track\);/,
+    'the replace reads the track\'s list again after the add, because the one before it is stale');
+assert.match(artCode, /function sameCover\(a, b\)/,
+    'so the cover this press wrote is told from the one that was there by handle or key');
 assert.match(artCode, /getFileSizeAsync/,
     'the numbers are the host\'s own file sizes');
 assert.match(artCode, /typeof cover\.getSizeInfoAsync === 'function'/,
@@ -831,6 +837,9 @@ function fakeCover(storage) {
     return {
         coverStorage: storage,
         moved: false,
+        // An added picture is the track's front cover, as the host's own add
+        // makes it.
+        coverType: 0,
         // The host's picture names a format and a size; by default it is the
         // file it was given.
         pictureType: 'image/jpeg',
@@ -1061,6 +1070,7 @@ const artIndex = art.parseIndex({ images: [{
         givenType: 'image/jpeg',
         tagBytes: TAG_BYTES,
         tagType: 'image/png',
+        frontCovers: 1,
         grown: TAG_BYTES
     }, 'what the host kept is recorded beside what it was given');
 
@@ -1167,6 +1177,97 @@ const artIndex = art.parseIndex({ images: [{
     assert.strictEqual(hostListRun.choices[0].stored.tagBytes, IMAGE_BYTES);
     assert.strictEqual(hostListRun.choices[0].stored.givenType, 'image/jpeg');
     assert.strictEqual(hostTrack.commits, 1, 'one commit, after the swap');
+
+    // The list read before the add is stale: a cover taken off through it
+    // answers `0` and stays, so the tag kept two front covers and the report
+    // went on measuring the PNG it had not replaced. The replace reads the
+    // list again after the add and takes off every front cover but this
+    // press's (0.9.0-rc22).
+    const stalePng = {
+        coverType: 0,
+        coverStorage: 0,
+        pictureType: 'image/png',
+        persistentID: 'stale-cover',
+        bytes: TAG_BYTES,
+        getSizeInfoAsync: async function () { return { size: this.bytes }; }
+    };
+    const freshList = fakeCoverList([stalePng]);
+    const freshItems = freshList.items;
+    const staleList = {
+        get length() { return freshItems.length; },
+        getValue: (index) => freshItems[index],
+        locked: (func) => func(),
+        removeAsync: async () => 0,   // it does not hold the cover it is given
+        items: freshItems
+    };
+    const staleTrack = {
+        path: 'C:\\Music\\A\\52.mp3',
+        commits: 0,
+        loads: 0,
+        loadCoverListAsync: async function () {
+            this.loads++;
+            return this.loads === 1 ? staleList : freshList;
+        },
+        addCoverAsync: async function (coverFile) {
+            const cover = fakeCover(1);
+            cover.source = coverFile;
+            cover.persistentID = 'fresh-cover';
+            freshItems.push(cover);
+            return cover;
+        },
+        commitAsync: async function () { this.commits++; }
+    };
+
+    const staleRun = await art.applyCoverAsync(
+        { index: artIndex, tracks: [staleTrack], replace: true },
+        [{ size: '500', where: 'tag', name: 'cover-500' }]
+    );
+
+    assert.strictEqual(staleRun.choices[0].replacedCovers, 1,
+        'the cover that was there is taken off through the list read after the add');
+    assert.strictEqual(freshItems.length, 1, 'so the track is left with one front cover');
+    assert.strictEqual(freshItems[0].persistentID, 'fresh-cover', 'the picture this press wrote');
+    assert.strictEqual(staleRun.choices[0].stored.frontCovers, 1,
+        'and the report knows the tag holds one');
+    assert.strictEqual(staleRun.choices[0].stored.tagType, 'image/jpeg',
+        'so it measures the JPEG, not the PNG it replaced');
+    assert.strictEqual(staleTrack.commits, 1, 'one commit, after the swap');
+
+    // A host that will not take the old cover off leaves two: the report says
+    // that, rather than naming the format of whichever it happens to measure.
+    const stuckPng = {
+        coverType: 0,
+        coverStorage: 0,
+        pictureType: 'image/png',
+        persistentID: 'stuck-cover',
+        bytes: TAG_BYTES,
+        getSizeInfoAsync: async function () { return { size: this.bytes }; }
+    };
+    const stuckList = fakeCoverList([stuckPng]);
+    stuckList.removeAsync = async () => 0;
+    const stuckTrack = {
+        path: 'C:\\Music\\A\\53.mp3',
+        commits: 0,
+        loadCoverListAsync: async () => stuckList,
+        addCoverAsync: async function (coverFile) {
+            const cover = fakeCover(1);
+            cover.source = coverFile;
+            cover.persistentID = 'stuck-new';
+            stuckList.items.push(cover);
+            return cover;
+        },
+        commitAsync: async function () { this.commits++; }
+    };
+
+    const stuckRun = await art.applyCoverAsync(
+        { index: artIndex, tracks: [stuckTrack], replace: true },
+        [{ size: '500', where: 'tag', name: 'cover-500' }]
+    );
+
+    assert.strictEqual(stuckRun.choices[0].replacedCovers, 0,
+        'a cover the host will not take off is not counted as replaced');
+    assert.strictEqual(stuckRun.choices[0].stored.frontCovers, 2,
+        'and the report is told the tag holds two front covers');
 
     // A front cover the host's own list holds keeps the track unless the tick
     // is set: the list has to be read for that to be seen at all.

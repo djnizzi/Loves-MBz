@@ -1102,11 +1102,10 @@ selected files are two entries with their counts, exactly as for an album.
   the image's own extension (`typedTempPath`), because MediaMonkey writes the
   tag's picture from that file and a temp name that says nothing came back as a
   PNG;
-- the format: a stored picture whose format differs from the file's is the
-  host's own, and the sentence says MediaMonkey writes and formats the tag
-  picture itself — a JPEG handed over as `mm_*.jpg` comes back as the host's
-  PNG, and no API sets that, so the tab never claims the tag copy is the file
-  (rc21);
+- the replace: the tick reads the track's list again after the add, because
+  the list read before it is stale and a cover taken off through it answered
+  `0` and stayed — so a press leaves one front cover, and a tag that still
+  holds more than one says that instead of naming a format (rc22);
 - the old front cover: the host's `CoverList` is read through its own length
   and indexes, and the replace tick takes the cover that was there off through
   its `removeAsync` once the new one is on — so a replace leaves one picture,
@@ -1119,7 +1118,7 @@ selected files are two entries with their counts, exactly as for an album.
 
 ### Checklist
 
-Built as `0.9.0-rc21` on 2026-12-05; the MediaMonkey checks at the end of this
+Built as `0.9.0-rc22` on 2026-12-05; the MediaMonkey checks at the end of this
 list are still open.
 
 - [x] `mbzArt.js`: index, image choice, size fallback, the setting, the download

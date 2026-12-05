@@ -793,15 +793,17 @@ path. `mbzFetch.js` supplies the queue (`enqueueAsync`), the spacing
   were there are taken off after the new picture is on, so a replace leaves one
   cover, and what is measured is `addedCoverAsync`'s cover — a front cover that
   was not in the list before the add — with `givenType` (the file's own name)
-  letting the report say when the host's copy is another format. **The stored
-  picture's format is the host's.** Handed a 55.8 kB 500 px JPEG named
-  `mm_*.jpg`, MediaMonkey kept an `image/png` of 293.0 kB: it decodes the image
-  it is given and writes its own store, and nothing in this API chooses how —
-  `Cover.pictureType` is read-only and `addCoverAsync`/`move2TagAsync` take no
-  format argument (rc21). No file the add-on hands over can therefore make the
-  tag copy weigh what the file weighs; the report says the stored picture is
-  the host's own and stops there, and only MediaMonkey's own artwork settings
-  could change it. Failures are collected
+  letting the report say when the host's copy is another format. **The replace
+  tick reads the list again after the add.** The list read before it is stale,
+  and a cover taken off through it answered `0` and stayed: the tag kept two
+  front covers, and the report measured the picture that was there while
+  MediaMonkey's own Artwork tab keeps a JPEG at its own size. So the tick reads
+  the track's list once the new picture is on and takes off every front cover
+  but this press's — `addedFrom` and `sameCover` name it by object or by the
+  key the host gives it — and `addedCoverInfoAsync` carries the number of front
+  covers the tag holds (`frontCovers`), which a press that could not take the
+  old picture off reports instead of naming a format it cannot vouch for
+  (rc22). Failures are collected
   per track and per size, and the window reports them in one line per
   destination. Temp files are deleted on the window's next open, never from the
   close itself — a host call while MediaMonkey tears the page down (`unload`)
