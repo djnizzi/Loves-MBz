@@ -11,6 +11,14 @@ release has artwork; the images themselves come from a second host, with its own
 URLs, its own failures and its own storage model in MediaMonkey — and where each
 size goes is yours to decide.
 
+- **The commit puts the picture in the tag, as MediaMonkey's own add does.**
+  MediaMonkey's Artwork tab adds a picture and saves the track, and a JPEG
+  added there stays a JPEG at its own size; it never asks for the picture to be
+  moved into the tag as a separate step, which is what this add-on did first —
+  and on this host that move answered a 55.8 kB JPEG with MediaMonkey's own
+  293.0 kB PNG. The press now commits the track first and only moves the
+  picture in when the commit left it a file the tag points at, committing again
+  to write it, and the status line says which of the two put it there.
 - **The replace tick reads the list again after the add.** The list read
   before the add is not the one that holds the new picture: a cover taken off
   through it answered `0` and stayed, so a press that had just written a JPEG

@@ -764,6 +764,10 @@ assert.match(artCode, /var nowList = await coverListAsync\(track\);/,
     'the replace reads the track\'s list again after the add, because the one before it is stale');
 assert.match(artCode, /function sameCover\(a, b\)/,
     'so the cover this press wrote is told from the one that was there by handle or key');
+assert.match(artCode, /function pictureInTag\(cover\)/,
+    'a picture the tag only points at is told from one it holds');
+assert.match(artCode, /if \(!pictureInTag\(placed\.cover\) && cover && typeof cover\.move2TagAsync === 'function'\)/,
+    'the commit is asked first and the move into the tag is only the fallback');
 assert.match(artCode, /getFileSizeAsync/,
     'the numbers are the host\'s own file sizes');
 assert.match(artCode, /typeof cover\.getSizeInfoAsync === 'function'/,
@@ -883,6 +887,14 @@ function fakeTrack(file, covers) {
         },
         commitAsync: async function () {
             this.commits++;
+
+            // The user's artwork setting says the tag, so the commit embeds a
+            // picture that is still a file: the press asks for the commit
+            // first and only moves the picture in when that left it a file
+            // (0.9.0-rc23).
+            this.covers.forEach(function (cover) {
+                if (cover.coverStorage === 1) cover.coverStorage = 0;
+            });
 
             // The picture the tag now holds is the file's new size: what is
             // measured is the picture, not the ID3 frame around it.
@@ -1028,7 +1040,10 @@ const artIndex = art.parseIndex({ images: [{
     assert.strictEqual(tagRun.choices[0].written, 2, 'both tracks are written');
     assert.strictEqual(tagRun.tempFiles.length, 1, 'the temp file is named for the window to delete');
     assert.strictEqual(first.commits, 1, 'one commit per track');
-    assert.strictEqual(first.added[0].moved, true, 'art goes into the tag, not the folder');
+    assert.strictEqual(first.added[0].coverStorage, 0, 'the commit puts the art in the tag');
+    assert.strictEqual(first.added[0].moved, false, 'and the move into the tag is not asked for');
+    assert.strictEqual(tagRun.choices[0].stored.movedIntoTag, false,
+        'which the report says, so a format the host changed is placed');
 
     // The tag's picture is the host's, not necessarily the downloaded file: the
     // press measures both, once per size (0.9.0-rc18).
@@ -1046,18 +1061,20 @@ const artIndex = art.parseIndex({ images: [{
     // A host that stores the picture its own way is visible, not assumed away:
     // 47 kB handed over, 273 kB of PNG in the tag.
     const converting = fakeTrack('C:\\Music\\A\\44.mp3');
-    converting.addCoverAsync = async function (coverFile) {
-        const cover = fakeCover(1);
-        cover.source = coverFile;
-        cover.move2TagAsync = async function () {
-            this.moved = true;
-            this.coverStorage = 0;
-            this.pictureType = 'image/png';
-            this.bytes = TAG_BYTES;
-        };
-        this.added.push(cover);
-        this.covers.push(cover);
-        return cover;
+    // A host that stores the picture its own way does it in the commit, which
+    // is where MediaMonkey writes the artwork into the tag (0.9.0-rc23).
+    converting.commitAsync = async function () {
+        this.commits++;
+
+        const picture = this.added[this.added.length - 1];
+
+        if (picture) {
+            picture.coverStorage = 0;
+            picture.pictureType = 'image/png';
+            picture.bytes = TAG_BYTES;
+        }
+
+        fileSizes.set(this.path, (fileSizes.get(this.path) || IMAGE_BYTES) + TAG_BYTES);
     };
 
     const convertedRun = await art.applyCoverAsync(
@@ -1071,6 +1088,7 @@ const artIndex = art.parseIndex({ images: [{
         tagBytes: TAG_BYTES,
         tagType: 'image/png',
         frontCovers: 1,
+        movedIntoTag: false,
         grown: TAG_BYTES
     }, 'what the host kept is recorded beside what it was given');
 
@@ -1158,7 +1176,12 @@ const artIndex = art.parseIndex({ images: [{
             hostList.items.push(cover);
             return cover;
         },
-        commitAsync: async function () { this.commits++; }
+        commitAsync: async function () {
+            this.commits++;
+            hostList.items.forEach(function (cover) {
+                if (cover.coverStorage === 1) cover.coverStorage = 0;
+            });
+        }
     };
 
     const hostListRun = await art.applyCoverAsync(
@@ -1215,7 +1238,12 @@ const artIndex = art.parseIndex({ images: [{
             freshItems.push(cover);
             return cover;
         },
-        commitAsync: async function () { this.commits++; }
+        commitAsync: async function () {
+            this.commits++;
+            freshItems.forEach(function (cover) {
+                if (cover.coverStorage === 1) cover.coverStorage = 0;
+            });
+        }
     };
 
     const staleRun = await art.applyCoverAsync(
@@ -1256,7 +1284,12 @@ const artIndex = art.parseIndex({ images: [{
             stuckList.items.push(cover);
             return cover;
         },
-        commitAsync: async function () { this.commits++; }
+        commitAsync: async function () {
+            this.commits++;
+            stuckList.items.forEach(function (cover) {
+                if (cover.coverStorage === 1) cover.coverStorage = 0;
+            });
+        }
     };
 
     const stuckRun = await art.applyCoverAsync(
@@ -1268,6 +1301,25 @@ const artIndex = art.parseIndex({ images: [{
         'a cover the host will not take off is not counted as replaced');
     assert.strictEqual(stuckRun.choices[0].stored.frontCovers, 2,
         'and the report is told the tag holds two front covers');
+
+    // A host whose commit leaves the picture a file the tag only points at
+    // still gets it in: the move into the tag is the fallback, it costs a
+    // second commit, and the report says it was used (0.9.0-rc23).
+    const fileOnly = fakeTrack('C:\\Music\\A\\54.mp3');
+    fileOnly.commitAsync = async function () { this.commits++; };
+
+    const fileOnlyRun = await art.applyCoverAsync(
+        { index: artIndex, tracks: [fileOnly], replace: false },
+        [{ size: '500', where: 'tag', name: 'cover-500' }]
+    );
+
+    assert.strictEqual(fileOnly.added[0].moved, true,
+        'a picture the commit left a file is moved into the tag');
+    assert.strictEqual(fileOnly.commits, 2, 'and committed again to write it');
+    assert.strictEqual(fileOnlyRun.choices[0].stored.movedIntoTag, true,
+        'which the report says, so the format a host changes is placed at the move');
+    assert.strictEqual(fileOnlyRun.choices[0].stored.tagType, 'image/jpeg',
+        'the picture the host was given');
 
     // A front cover the host's own list holds keeps the track unless the tick
     // is set: the list has to be read for that to be seen at all.
@@ -1583,10 +1635,12 @@ const artIndex = art.parseIndex({ images: [{
         'the track carries the tag copy and nothing else');
     assert.strictEqual(duo[0].added[0].source, 'C:\\Music\\A\\folder.jpg',
         'from the one download, which went into the album folder');
-    assert.strictEqual(duo[0].added[0].moved, true, 'the tag copy is moved into the tag');
+    assert.strictEqual(duo[0].added[0].coverStorage, 0, 'the tag copy is in the tag');
+    assert.strictEqual(duo[0].added[0].moved, false, 'without a move of its own');
     assert.deepStrictEqual(duo[0].removed, [], 'and nothing is taken back off the track');
     assert.strictEqual(duo[1].added.length, 1, 'the other track gets the tag copy too');
-    assert.strictEqual(duo[1].added[0].moved, true);
+    assert.strictEqual(duo[1].added[0].coverStorage, 0,
+        'and the other track\'s copy is in its own tag');
 
     // A stored `both` is read back as it was written.
     const bothSetting = art.normalizeSetting({

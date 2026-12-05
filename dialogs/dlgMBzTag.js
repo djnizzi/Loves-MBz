@@ -25,10 +25,10 @@ localRequirejs('mbzMbgid');
  * carries its channel separately, so a test build names it there.
  */
 var ADDON_VERSION = '0.9.0';
-    var BUILD_CHANNEL = 'rc22';   // '' for a release build
+    var BUILD_CHANNEL = 'rc23';   // '' for a release build
 
 /* Filled in by tools/build-mmip.js; empty when the dialog runs from source. */
-var BUILD_TIME = '2026-12-05 14:25';
+var BUILD_TIME = '2026-12-05 14:40';
 
 /* Restored whenever a release finally loads, so an error note does not linger. */
 var DEFAULT_NOTE = _('Nothing is written until Apply. Closing the window writes nothing.');
@@ -3209,6 +3209,11 @@ function init(params) {
             said = sprintf(_('MediaMonkey stored its own %s%s in the tag instead of the %s%s it was given'),
                 tagType, tag ? sprintf(_(' (%s)'), tag) : '',
                 givenType, given ? sprintf(_(' (%s)'), given) : '');
+            // Which of the two calls put it there is what a host that changes
+            // the picture's format has to be read by (0.9.0-rc23).
+            said += stored.movedIntoTag
+                ? _(' after the picture was moved from the file into the tag')
+                : _(' with the commit, without a move into the tag');
         } else if (tag) {
             said = sprintf(_('MediaMonkey holds the tag copy%s at %s'),
                 tagType ? sprintf(_(' as %s'), tagType) : '', tag);

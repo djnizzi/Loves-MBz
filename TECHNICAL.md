@@ -803,7 +803,16 @@ path. `mbzFetch.js` supplies the queue (`enqueueAsync`), the spacing
   key the host gives it — and `addedCoverInfoAsync` carries the number of front
   covers the tag holds (`frontCovers`), which a press that could not take the
   old picture off reports instead of naming a format it cannot vouch for
-  (rc22). Failures are collected
+  (rc22). **The commit is what puts the picture in the tag.** MediaMonkey's own
+  Artwork tab adds the image and saves the track — `addCoverAsync`, then
+  `commitAsync`, no separate move — and a JPEG added there stays a JPEG at its
+  own size. The add-on called `move2TagAsync` before the commit, and on this
+  host that move answered a 55.8 kB JPEG with the host's own 293.0 kB PNG. So
+  the press commits first, and calls `move2TagAsync` only for a cover the
+  commit left outside the tag (`pictureInTag`: storage 0 and no
+  `picturePath`), followed by the commit that writes it; `movedIntoTag` says
+  which of the two put the picture there, so the report places a format the
+  host changed (rc23). Failures are collected
   per track and per size, and the window reports them in one line per
   destination. Temp files are deleted on the window's next open, never from the
   close itself — a host call while MediaMonkey tears the page down (`unload`)

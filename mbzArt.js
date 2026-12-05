@@ -1367,6 +1367,25 @@
     }
 
     /**
+     * Whether a cover's picture is in the track's tag, rather than a file the
+     * tag only points at. A cover that is still a file says so by its storage
+     * or by the path it names (0.9.0-rc23).
+     */
+    function pictureInTag(cover) {
+        if (!cover) return false;
+
+        var path = '';
+
+        try {
+            path = String(cover.picturePath || '');
+        } catch (e) {
+            path = '';
+        }
+
+        return cover.coverStorage === 0 && !path;
+    }
+
+    /**
      * Whether two covers are the same artwork: the object itself, or the key
      * the host names it by when the list hands back another object for it.
      */
@@ -1695,10 +1714,7 @@
 
                         var beforeBytes = measured ? 0 : await fileBytesAsync(path);
                         var cover = await track.addCoverAsync(coverFile);
-
-                        if (cover && cover.coverStorage !== 0 && typeof cover.move2TagAsync === 'function') {
-                            await cover.move2TagAsync();
-                        }
+                        var movedIntoTag = false;
 
                         // The tick replaces: the front cover that was there goes
                         // once the new one is on, so the tag holds one picture
@@ -1727,6 +1743,25 @@
 
                         if (typeof track.commitAsync === 'function') await track.commitAsync();
 
+                        // The commit is what MediaMonkey's own artwork add asks
+                        // for: the track's properties are saved, and the picture
+                        // goes into the tag when the user's artwork setting says
+                        // so. The explicit move into the tag is a different call,
+                        // and on this host it answered a 55.8 kB JPEG with its
+                        // own 293.0 kB PNG while the same JPEG added through
+                        // MediaMonkey's own Artwork tab stayed a JPEG
+                        // (0.9.0-rc23). So the commit comes first, and the move
+                        // is only taken when the commit left the picture a file
+                        // the tag points at.
+                        var placed = await addedCoverInfoAsync(track, present, cover);
+
+                        if (!pictureInTag(placed.cover) && cover && typeof cover.move2TagAsync === 'function') {
+                            await cover.move2TagAsync();
+                            movedIntoTag = true;
+
+                            if (typeof track.commitAsync === 'function') await track.commitAsync();
+                        }
+
                         if (!measured) {
                             measured = true;
 
@@ -1740,6 +1775,7 @@
                                 tagBytes: facts.bytes,
                                 tagType: facts.type,
                                 frontCovers: info.frontCovers.length,
+                                movedIntoTag: movedIntoTag,
                                 grown: (beforeBytes && afterBytes > beforeBytes) ? afterBytes - beforeBytes : 0
                             };
                         }

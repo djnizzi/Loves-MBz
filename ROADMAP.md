@@ -1102,6 +1102,11 @@ selected files are two entries with their counts, exactly as for an album.
   the image's own extension (`typedTempPath`), because MediaMonkey writes the
   tag's picture from that file and a temp name that says nothing came back as a
   PNG;
+- the write: the press commits the track before it moves anything, as
+  MediaMonkey's own Artwork tab does, and only calls `move2TagAsync` for a
+  cover the commit left a file the tag points at — with a second commit to
+  write it, and `movedIntoTag` in the report so a format the host changes is
+  placed at the call that changed it (rc23);
 - the replace: the tick reads the track's list again after the add, because
   the list read before it is stale and a cover taken off through it answered
   `0` and stayed — so a press leaves one front cover, and a tag that still
@@ -1118,7 +1123,7 @@ selected files are two entries with their counts, exactly as for an album.
 
 ### Checklist
 
-Built as `0.9.0-rc22` on 2026-12-05; the MediaMonkey checks at the end of this
+Built as `0.9.0-rc23` on 2026-12-05; the MediaMonkey checks at the end of this
 list are still open.
 
 - [x] `mbzArt.js`: index, image choice, size fallback, the setting, the download

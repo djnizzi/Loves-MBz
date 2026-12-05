@@ -142,7 +142,14 @@ The contract:
    tag holds and, when there is more than one, says the old cover could not be
    taken off instead of naming a format. MediaMonkey's own Artwork tab keeps a
    JPEG at its own size, so a stored format is never reported as a conversion
-   the add-on cannot fix (rc22).
+   the add-on cannot fix (rc22). **The commit puts the picture in the tag.**
+   MediaMonkey's own Artwork tab adds a picture and saves the track; it never
+   calls `move2TagAsync`, and a JPEG added there stays a JPEG at its own size.
+   This add-on moved the picture in first, and on this host that move answered
+   a 55.8 kB JPEG with its own 293.0 kB PNG. So the press commits first and
+   only moves the picture in when the commit left it a file the tag points at
+   (`pictureInTag`), with a second commit to write it; the report says which of
+   the two put it there (rc23).
    The close only lists what
    is left — see the next rule.
 8. **The close calls no host object.** `window.closeWindow`, `deleteFileAsync`
