@@ -11,63 +11,20 @@ release has artwork; the images themselves come from a second host, with its own
 URLs, its own failures and its own storage model in MediaMonkey — and where each
 size goes is yours to decide.
 
-- **The report says which host call changed the picture.** A host that stores a
-  picture of its own can change the image at either of two calls —
-  `addCoverAsync`, which is handed the file, or `commitAsync`, which writes the
-  tag — and a report that only compared the tag with the file could not say
-  which, so every attempt at a fix had to guess. The press now reads the cover
-  the add answered, before any commit, and keeps its format and size
-  (`addedType`, `addedBytes`) beside the tag's: the status line says either that
-  the add had already answered the PNG, or that the add had answered the JPEG
-  and the commit is what re-encoded it. The format the host was given is read
-  from the image's own first bytes rather than from the extension of the file it
-  was written under (`imageFormat`), so a PNG the archive served for a `.jpg`
-  URL can no longer be reported as a JPEG.
-- **The commit puts the picture in the tag, as MediaMonkey's own add does.**
-  MediaMonkey's Artwork tab adds a picture and saves the track, and a JPEG
-  added there stays a JPEG at its own size; it never asks for the picture to be
-  moved into the tag as a separate step, which is what this add-on did first —
-  and on this host that move answered a 55.8 kB JPEG with MediaMonkey's own
-  293.0 kB PNG. The press now commits the track first and only moves the
-  picture in when the commit left it a file the tag points at, committing again
-  to write it, and the status line says which of the two put it there.
-- **The replace tick reads the list again after the add.** The list read
-  before the add is not the one that holds the new picture: a cover taken off
-  through it answered `0` and stayed, so a press that had just written a JPEG
-  could leave two front covers in the tag and go on reporting the PNG that was
-  there. The tick now reads the track's list after the add and takes off every
-  front cover but the one this press wrote, and a tag that still holds more
-  than one says so in the status line instead of naming a format. MediaMonkey's
-  own Artwork tab keeps a JPEG at its own size, so the report no longer claims
-  the host re-encodes whatever it is handed.
+- **Cover art is saved in the album folder; this release writes no tag.** A
+  press that put the image in the tag could not make MediaMonkey keep the JPEG
+  it was handed. A 500 px `image/jpeg` of 76.9 kB went in through
+  `addCoverAsync`, and the add itself answered `image/png` at 402.0 kB before
+  anything was committed — a different album, a second press, the same answer.
+  The host re-encodes every picture it stores, there is no artwork format
+  setting, and no documented call sets the stored picture's format, so a tag
+  copy would put a PNG several times the size of the cover in every file.
+  Writing cover art into tags is out of 0.9.0 and is on the roadmap for a later
+  release, pending a way to make the host keep the image it is given. A
+  destination stored as **tag** or **both** by an rc build reads as off, the tab
+  offers the folder alone, and a choice that still asks for a tag is refused
+  rather than quietly written as a file.
 
-- **A replace replaces, and the report measures what was written.** The host's
-  cover list is a `CoverList`, not an array, and read as an array it held no
-  covers at all: a track whose front cover was already there was written to
-  again, and with the replace tick set the old picture stayed beside the new
-  one — so a press that had just stored a JPEG could go on reporting the PNG it
-  never touched. The list is now read through its own length and indexes, the
-  replace tick takes the front cover that was there off once the new one is on,
-  and the press measures the cover it just added rather than whichever the list
-  puts first. A host that still stores another format now says so plainly:
-  `MediaMonkey stored its own image/png (293.0 kB) in the tag instead of the
-  image/jpeg (55.8 kB) it was given.`
-- **The tag write is handed a file named for its image.** MediaMonkey writes
-  the tag's picture from the file it is given, and a temp name says nothing
-  about the JPEG in it: a 55.8 kB image went in and came back as a 293 kB PNG
-  inside the tag. The image a size downloads for the tag is now written under
-  its own extension — `mm_1234.jpg` rather than `mm_1234` — so the host is
-  handed a file that names what it holds. The bytes are the same download; a
-  host that still keeps a PNG stays visible in the status line, which goes on
-  reporting the format and the size it kept beside the file it was given.
-- **The tag's copy is measured, not assumed.** MediaMonkey writes the tag's
-  picture from its own store, so the bytes in a tag are the host's, not
-  necessarily the bytes of the file the size downloaded — a 47 kB 500 px JPEG
-  can land in a tag as 273 kB. The cover tab now measures both, once per size:
-  the file it handed over, the picture the host says it stored (its byte size
-  and its format), and how much the track grew by the commit, and says all
-  three in the status line. Nothing about the write changed; the report stopped
-  assuming the two are the same.
 - **A 1200 that is the 500 px picture is not saved twice.** Plenty of releases
   carry only a 500 px scan, and the archive still answers a `1200` URL for them
   — with the very bytes of the 500 px thumbnail under another name; an older
@@ -155,11 +112,6 @@ size goes is yours to decide.
   to the host's own save, and MediaMonkey saved one level up. A folder size is
   downloaded into the album folder now, as the name set for it, and the path
   uses the separator the folder does.
-- **A size can go to both places.** A fourth destination, **Into the tag and
-  the album folder**, downloads the size once and writes it twice: the tag copy
-  on every selected track, and one file — `folder.jpg`, or the name set for it —
-  beside them. A format that cannot hold an image keeps the folder half and is
-  counted once as skipped, and the tab's line names both writes.
 - **Closing the window touches no host object.** Using the window and then
   switching album raised *Application throw an exception: Invalid pointer
   operation* in MediaMonkey. The page's `unload` handler was deleting its temp
@@ -177,19 +129,15 @@ size goes is yours to decide.
   already has (*Library: 1 front cover, 600×600, in the tag*), and offers a row
   per size the configuration leaves on: where it goes, the file name it will be
   saved under, and a tick for this press. Its own button, **Save cover art**,
-  writes it, with its own line saying what was written, kept, skipped or
-  failed. Tags and artwork are different records with different failure modes,
+  writes it, with its own line saying what was written, refused or failed. Tags
+  and artwork are different records with different failure modes,
   so Apply still writes only tags and this button writes only artwork.
 - **A destination and a name per size.** **Tools → Addons → Loves MBz →
   Configure** gains a **Cover art** group: small (250 px), medium (500 px),
-  large (1200 px) and the original, each off, into the tag, or into the album
-  folder, with a file name of its own. The defaults are one image in the tag —
-  500 px, named `cover-500` — and everything else off, so installing this build
-  changes nothing until the button is pressed.
-- **Nothing is replaced by itself.** A track whose cover list already holds a
-  front cover is kept and counted unless **Replace the front cover the library
-  already has** is ticked in the tab, and that tick is never remembered: turning
-  a size on must not mean "overwrite my covers from now on".
+  large (1200 px) and the original, each off or saved into the album folder,
+  with a file name of its own. The default is one image in the folder — 500 px,
+  named `cover-500` — and everything else off, so installing this build changes
+  nothing until the button is pressed.
 - **The folder is chosen, never typed.** When a size goes to the folder, the tab
   proposes the folder most of the selection's files sit in, naming it with its
   count (*C:\Music\Abbey Road — 12 of 15 tracks*), and offers the others beside
@@ -215,16 +163,17 @@ size goes is yours to decide.
   size and then to the original, saying which size it wrote.
 - **Files outside the library get their art in their own file.** The cover tab
   needs no special case for a selection with no album row: the release it loaded
-  is the source, and the destinations are the file's own tag or folder. Nothing
+  is the source, and the destination is the folder the files sit in. Nothing
   in the artwork path writes `Albums` or `Artists`, and it never puts one
   track's cover list over a whole album.
 - **Artwork is the add-on's second write path.** `mbzArt.applyCoverAsync` is the
-  only writer of cover lists, through MediaMonkey's own cover API, and it writes
-  no native field and no extended tag; `mbzApply.applySelectionAsync` remains the
-  only writer of tags. Each is checked by its own guard, and the packager runs
-  both.
-- **The bytes are never kept.** A size is downloaded into a temp file, used for
-  the preview and for the write, and deleted when the window closes.
+  only writer of artwork — one file per size in the album folder — and it writes
+  no native field, no extended tag and no track's cover list;
+  `mbzApply.applySelectionAsync` remains the only writer of tags. Each is checked
+  by its own guard, and the packager runs both.
+- **The bytes are never kept.** A size is downloaded into the album folder,
+  which is the file it was asked for; the preview is a temp file, deleted on the
+  window's next open.
 
 The cover API cannot be unit-tested, so this line ships on `rc` builds first.
 

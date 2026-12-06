@@ -775,9 +775,11 @@ Scoped 2026-11-30 against the
 The release lookup already says whether artwork exists; the images themselves
 come from a second host, with its own URLs, its own failures and its own
 storage model in MediaMonkey. The user decides **per size** whether a size is
-written into the tag or saved beside the files, and under which file name; that
-is configured once in the configuration page and again, in context, in the
-window's cover tab. When the selection's files sit in more than one folder the
+saved beside the files, and under which file name; that is configured once in
+the configuration page and again, in context, in the window's cover tab.
+**0.9.0 writes no tag** — MediaMonkey re-encodes every picture it stores, so the
+artwork is a file and the tags are left alone; *Not in 0.9.0* at the end of this
+section says why and what waits for a later release. When the selection's files sit in more than one folder the
 window proposes one — the most frequent path — and offers the others.
 
 ### What the two services give us
@@ -816,30 +818,34 @@ window proposes one — the most frequent path — and offers the others.
   know); **503** means the archive is busy or throttling. Both are reported as
   the archive's own failures, never as MusicBrainz ones.
 
-### The setting: a destination and a name per size
+### The setting: a folder destination and a name per size
 
 `lovesMBzCoverArt`, JSON text like the field set, because MediaMonkey's
-`getValue` hands back only scalars. Each size carries where it goes and, when
-that is the folder, the name it is saved under:
+`getValue` hands back only scalars. Each size carries whether it is written and,
+when it is, the name it is saved under:
 
 ```json
 { "version": 1,
   "sizes": {
     "250": { "where": "off",    "name": "cover-250" },
-    "500": { "where": "tag",    "name": "cover-500" },
-    "1200": { "where": "folder", "name": "folder" },
+    "500": { "where": "folder", "name": "cover-500" },
+    "1200": { "where": "off",   "name": "cover-1200" },
     "original": { "where": "off", "name": "cover-original" }
   } }
 ```
 
-- **Three answers per size: `off`, `tag`, `folder`.** No `both`: two sizes
-  already express "one in the tag, one beside the files", and a fourth value
-  doubles the paths through the write for a case the size list covers. One
-  sentence on the configuration page says so.
-- **Defaults: 500 into the tag, the rest off**, with the default names
+- **Two answers per size: `off` and `folder`.** No `tag`: MediaMonkey stores its
+  own PNG whatever picture it is handed — the add itself answered a 402.0 kB
+  `image/png` for a 76.9 kB JPEG (0.9.0-rc24) — so a tag copy would be a
+  re-encoded image several times the size of the file, and neither its settings
+  nor its scripting API offers a way to keep the picture as given. A destination
+  stored as `tag` or `both` by an rc build reads as off, rather than quietly
+  becoming a file. No `both` either: with one destination there is nothing to
+  double.
+- **Defaults: 500 into the album folder, the rest off**, with the default names
   `cover-250`, `cover-500`, `cover-1200` and `cover-original`. The names are
   distinct so that turning a second size on cannot silently share a file with
-  the first. That baseline is the one image a player almost always needs, and it
+  the first. That baseline is the one image a player almost always uses, and it
   changes nothing until someone presses a button.
 - **The name is per size, and it is a file name, not a path.** `folder.jpg` for
   the 1200 and `cover.jpg` for the 500 is a normal pair, and they sit side by
@@ -848,22 +854,22 @@ that is the folder, the name it is saved under:
   image's own (`.jpg` for a thumbnail, the original's own type otherwise). A
   name with a separator, a drive letter or `..` is refused and the size keeps
   its default: the folder is chosen in the window, never typed into a name.
-- **Two folder sizes with the same name collide**, and the configuration page
-  says so while they are equal ("500 and 1200 both write cover.jpg"). The
-  window writes the first and refuses the second for that Apply rather than
-  letting it overwrite the first file, and names both in its status line.
+- **Two sizes with the same name collide**, and the configuration page says so
+  while they are equal ("500 and 1200 both write cover.jpg"). The window writes
+  the first and refuses the second for that press rather than letting it
+  overwrite the first file, and names both in its status line.
 - **`original` is labelled as what it is** — "Original (may be a large PNG)" —
-  because a 4 MB PNG inside twelve MP3 tags is a surprise nobody wants after
-  the fact.
-- **Replacing existing artwork is not a setting.** It is a tick in the window,
-  beside the line that says what the library already has, and it is never
-  remembered: turning a size on must not mean "overwrite my covers from now
-  on".
+  because a 4 MB upload in an album folder is a surprise nobody wants after the
+  fact.
+- **Replacing a file is not a setting.** It is a tick in the window, beside the
+  line that names the folder, and it is never remembered: turning a size on must
+  not mean "overwrite the folder's covers from now on".
 - Read and written only by `mbzArt.readCoverSetting` / `writeCoverSetting`. A
-  missing setting, another version, an unknown size or an unknown destination
-  falls back to the defaults one value at a time. The configuration page keeps
-  the same rule in full (it cannot load the add-on's modules) and the guard
-  holds it to the engine fixture for fixture, exactly like the field set.
+  missing setting or another version falls back to the defaults; an unknown
+  destination and a name that is not a file name each fall back one value at a
+  time. The configuration page keeps the same rule in full (it cannot load the
+  add-on's modules) and the guard holds it to the engine fixture for fixture,
+  exactly like the field set.
 
 ### The configuration page
 
@@ -874,25 +880,21 @@ no list of its own:
 
 | Size | Where it goes | File name |
 |---|---|---|
-| Small (250 px) | Off / Into the tag / Into the album folder / Into the tag and the album folder | `cover-250` |
+| Small (250 px) | Off / Into the album folder | `cover-250` |
 | Medium (500 px) | … | `cover-500` |
 | Large (1200 px) | … | `cover-1200` |
 | Original | … | `cover-original` |
 
-plus a sentence naming the consequences: *Each size is written once per album.
-Two sizes into the tag means two front images in every file; two folder sizes
-with the same name share one file, and the window then writes only the first.
-A size set to both places is downloaded once and written twice — into the tag
-on every track and into one file in the album folder.*
 The destination row is the page's own dropdown (the host's `Dropdown` is not in
 the Addons panel, and a native select's list is the browser's), and the name an
 `Edit` (a plain text input when the host will not make one), the way
 `checkbox()` already falls back. A name is
 checked where it is typed — trimmed, no separator, no drive letter, no `..` — and
 a rejected one keeps the default instead of being saved. The name field is
-inert for a size that does not go to the folder, though it keeps its value for
-when it does. The page saves the three settings it owns (the field set, the
-toolbar button, cover art) and nothing else.
+inert for a size that is off, though it keeps its value for when it is turned
+on. The group carries no helper text: the window explains itself. The page saves
+the three settings it owns (the field set, the toolbar button, cover art) and
+nothing else.
 
 ### The window's third tab
 
@@ -903,24 +905,26 @@ disagree. It holds:
 1. **The cover itself**, from the 250 thumbnail (or the smallest size the
    setting leaves on), with its resolution, and one line naming what the
    library already has: *Library: 1 front cover, 600×600, in the tag*, from the
-   first selected track's `loadCoverListAsync()`.
+   first selected track's `loadCoverListAsync()`. That is a read: nothing in the
+   tab writes a cover list.
 2. **A row per size the setting leaves on** — size, destination, the name it
    will be saved under, the resolution the archive actually holds, and a tick
    that decides *this* write. The setting decides what is offered; ticking
    touches no setting, the rule the field table already follows. A size left
-   `off` has no row. The name is editable here for this Apply, the way the
+   `off` has no row. The name is editable here for this press, the way the
    folder is; the setting that supplies the default is written by the
    configuration page alone.
-3. **The folder**, when any offered size goes to the folder. The tab counts the
-   folders the selection's files sit in and pre-selects the most frequent path,
-   naming it with its count — *C:\Music\Abbey Road — 12 of 15 tracks* — with the
-   others in a dropdown beside it, each with its own count. A tie goes to the
-   folder the selection reaches first, so the proposal is stable and never
-   depends on map order. A selection in a single folder has nothing to choose
-   and the line only names it. The folder is a property of the selection, not a
-   setting: it is proposed again on the next window, from the next selection.
-4. **A "Replace the front cover the library already has" tick**, shown only
-   when there is one, and never remembered.
+3. **The folder.** The tab counts the folders the selection's files sit in and
+   pre-selects the most frequent path, naming it with its count —
+   *C:\Music\Abbey Road — 12 of 15 tracks* — with the others in a dropdown
+   beside it, each with its own count. A tie goes to the folder the selection
+   reaches first, so the proposal is stable and never depends on map order. A
+   selection in a single folder has nothing to choose and the line only names
+   it. The folder is a property of the selection, not a setting: it is proposed
+   again on the next window, from the next selection.
+4. **A "Replace a file of that name already in the album folder" tick**, off by
+   default and never remembered. There is no replace-the-cover tick: a track's
+   cover is not written, so it is not this window's to replace.
 5. **Save cover art**, and its own status line.
 
 **A name typed in the tab is for that window.** It applies to the press of
@@ -931,15 +935,14 @@ apply to this window; set them for every album in Tools → Addons → Configure
 rather than leaving the reader to discover it on the next album. Nothing in the
 tab writes `lovesMBzCoverArt`, and the guard fails if it starts to.
 
-The preview is not a second download: the file fetched for it is the file a
-write of the same size uses, and every download is deleted on the window's next
+The preview is its own download into a temp file, deleted on the window's next
 open. The close itself calls no host object — a `deleteFileAsync` from the
 page's `unload` handler raised *Invalid pointer operation* on the main window at
 the next library action (rc9).
 
 The tab always says something: no artwork reported, artwork with no front, a
 size the archive does not have, the archive unreachable (with **Try again** in
-the tab, which disturbs no tags), and "every size is off in the configuration"
+the tab, which disturbs nothing), and "every size is off in the configuration"
 with a pointer to **Tools → Addons → Configure**.
 
 **Two buttons, not one Apply.** Tags and artwork are different records with
@@ -952,47 +955,32 @@ result line; neither runs the other's work.
 `mbzArt.applyCoverAsync(plan, choices)` is the artwork's one write path, beside
 `applySelectionAsync` rather than inside it:
 
-1. **Download once per size per window** with
-   `app.utils.getTempFilePathAsync()` and
+1. **One file per size**, downloaded straight into the album folder with
    `app.utils.web.getURLContentAsync(url, { filePath, headers })` — the host's
    own download, given our `User-Agent`, so no image bytes pass through the
-   dialog's JavaScript. One file per size, however many tracks are written.
-2. **Into the tag:** `track.addCoverAsync(file)` adds the cover to the track's
-   cover list; the cover is then held in the tag (`cover.coverStorage === 0`),
-   moved there with `cover.move2TagAsync()` when the host's global Image
-   Location setting put it in the folder instead, and the track is committed
-   with `commitAsync()`. A format that cannot hold an image
-   (`utils.canFileStoreImages(path)` is false — WAV, some APE) is reported as
-   skipped for that destination; it is never quietly written somewhere else.
-3. **Into the folder:** the image is downloaded straight into the file the size
-   names — `getURLContentAsync` with the album folder's own path — so no
-   `Cover` is made, no track's cover list is given a row and nothing is
-   committed (rc14 gave them a row, and both folder sizes came back in every
-   tag). `saveToFileFolder` was the old way and it needs a `Cover`; the add →
-   save → take-it-back-off sequence it forced also stalled the second size of a
-   press, which left the window on its spinner and the 1200 unwritten (rc15).
-   Two folder sizes that resolve to the same file name: the first is written,
-   the second is refused and both are named. Every download is bounded, so a
-   transfer that stops answering is a sentence in the status line. A size the
-   archive answers with a picture no bigger than one this press already wrote
-   is that picture: it is neither downloaded for a second time nor written, and
-   the report names the size and the file that hold it. The picture's own
-   header is asked for its pixel size first, with a ranged request, because a
-   500 px scan is still served at a `1200` URL.
-4. **Nothing is replaced by default.** A track whose cover list already holds a
-   front cover is skipped and counted unless the replace tick is set — the same
-   rule as the field table's "already matches" rows. A file of that name already
-   in the album folder is kept too — the new one is written beside it as
-   `cover_2.jpg`, numbered by the add-on, which is also the name the report
-   gives — unless the tab's own overwrite tick is set, which deletes the file of
-   that name before the download and refuses the size when the file will not go;
-   that tick, like the replace tick, is never stored.
-5. **Per track, per size, failures kept apart**, like `applySelectionAsync`: one
-   unreadable file is reported and the rest still commit. The status line is one
-   sentence per destination:
-   *Wrote 500 into the tag on 12 tracks. Wrote 1200 into the album folder as
-   cover.jpg. Kept the library's cover on 3. 1 skipped (WAV cannot hold an
-   image). 0 failed.*
+   dialog's JavaScript. A size whose picture this press already wrote is refused
+   before any of that work (`same-art`), naming the size and the file.
+2. **Nothing is written per track.** No cover is added, nothing is committed and
+   no cover list is read. **0.9.0 writes no tag at all**: MediaMonkey re-encodes
+   every picture it stores — a 500 px JPEG of 76.9 kB went in through
+   `addCoverAsync` and the add itself answered a 402.0 kB PNG (rc24) — and there
+   is no artwork format setting and no documented call that sets the stored
+   picture's format. A choice that still names a tag destination is refused
+   (`no-tag-write`), never quietly saved as a file. Writing artwork into tags is
+   the first item under *Not in 0.9.0* below.
+3. **The file already there is kept**, and the new one is written beside it as
+   `cover_2.jpg`, numbered by the add-on itself and named that way in the report
+   — unless the tab's overwrite tick is set, which deletes that file before the
+   download and refuses the size when the file will not go. Two folder sizes
+   that resolve to the same name write the first and refuse the second, by name.
+   Every download is bounded, so a transfer that stops answering is a sentence
+   in the status line rather than a ring that turns for ever.
+4. **Failures stay apart, per size**, like `applyExecutionAsync`'s per track: one
+   size that failed is reported and the next is still written. The status line
+   is one sentence per size:
+   *Wrote Medium (500 px) into the album folder as cover.jpg. Large (1200 px)
+   was not written: the archive has no image bigger than the Medium (500 px)
+   one, so it is the same picture already saved as cover.jpg.*
 
 ### Files outside the library
 
@@ -1000,19 +988,15 @@ The window already opens on a selection MediaMonkey has no album row for — the
 `tagOnly` scope, resolved by album name, with the ID field reading **Load** —
 and the Cover art tab needs no special case for it. The release it loaded is the
 source of the art; the size rows, their names, the folder line and **Save cover
-art** behave exactly as they do for a library album; and the destinations are
-the file's own: the embedded tag (`addCoverAsync` → `move2TagAsync` →
-`commitAsync`) or the folder the file sits in.
+art** behave exactly as they do for a library album, and the destination is the
+folder the files sit in.
 
 What changes is what must **not** be touched. There is no album row, so no
-artwork call may reach one: covers are written per selected track — the add-on
-never calls `applyCovers2AlbumAsync`, which would put one track's cover list
-over the whole album — and nothing in `mbzArt.js` writes `Albums` or `Artists`
-or calls `setAlbumGuidAsync`. Each selected track's own cover list is the only
-record written. The line above the rows says *these files are not in the
-library* instead of claiming a cover the library does not have, and a format
-that cannot hold an image (WAV) is offered the folder alone, with the reason,
-rather than a tag row that would only be skipped.
+artwork call may reach one: nothing in `mbzArt.js` writes `Albums` or `Artists`
+or calls `setAlbumGuidAsync`, and in 0.9.0 no track's cover list is written
+either — the image is a file beside the files, and nothing else. The line above
+the rows says *these files are not in the library* and names the folder as the
+destination, rather than claiming a cover the library does not have.
 
 The folder is proposed by the same `track.path` rule, so two folders among the
 selected files are two entries with their counts, exactly as for an album.
@@ -1046,8 +1030,8 @@ selected files are two entries with their counts, exactly as for an album.
   the cache gains a `covers` bag and version 2.
 - **`dialogs/dlgMBzTag.js`** — the fourth panel and the builder that draws it
   when the installed page has none (like the catalogue card), the preview, the
-  per-size name fields, the folder line, the ticks, the replace tick, the
-  button, the status line and the temp-file cleanup on close. `buildHostTabs`
+  per-size name fields, the folder line, the ticks, the button, the status line
+  and the temp-file cleanup on close. `buildHostTabs`
   grows from three tabs to four.
 - **`dialogs/dlgMBzTag.html`** — a `panelCover` mount point and the page note.
 - **`config.js` / `config.html`** — the Cover art group with its per-size name
@@ -1078,8 +1062,9 @@ selected files are two entries with their counts, exactly as for an album.
   unknown destination and a name that is not a file name each fall back, and an
   empty map is kept as the user's answer;
 - the split: `mbzApply.js` contains no cover call and no `coverartarchive`
-  reference; `mbzArt.js` writes no native field and no `ExtendedTags`, and its
-  only `commitAsync` follows a cover call;
+  reference; `mbzArt.js` contains no track call at all — no `addCoverAsync`,
+  `move2TagAsync` or `commitAsync`, and no cover list read — writes no native
+  field and no `ExtendedTags`, and refuses a tag destination (`no-tag-write`);
 - the page: `data-covers` matches `coverSizes()`, and the panel's save writes
   exactly the stored destinations, never every size off;
 - the window: four tabs in order, the cover panel mapped to the fourth, and the
@@ -1094,53 +1079,34 @@ selected files are two entries with their counts, exactly as for an album.
   size and the file that hold it, a genuine 1200 is written, an index with no
   `1200` whose original is small is refused too, and a probe that cannot read
   the picture writes the size as before;
-- the measurement: a tag size records the file it was given, the picture the
-  host says it stored (size and format) and the growth of the track — with a
-  host that re-encodes the image recorded as 47 kB given and 273 kB of PNG
-  stored — and a folder-only size records none of it, because it writes no tag;
-- the name the host is given: the file a tag size downloads is written under
-  the image's own extension (`typedTempPath`), because MediaMonkey writes the
-  tag's picture from that file and a temp name that says nothing came back as a
-  PNG;
-- the write: the press commits the track before it moves anything, as
-  MediaMonkey's own Artwork tab does, and only calls `move2TagAsync` for a
-  cover the commit left a file the tag points at — with a second commit to
-  write it, and `movedIntoTag` in the report so a format the host changes is
-  placed at the call that changed it (rc23);
-- where the picture changed: the add's own answer — the format and size it
-  names for the cover before any commit, read through `coverAddedFactsAsync` —
-  is recorded beside the tag's (`addedType`, `addedBytes`), so the report says
-  whether the add had already answered the PNG or the commit re-encoded the
-  JPEG, and the format the host was given is the image's own bytes
-  (`imageFormat`), never the extension of the file it was written under (rc24);
-- the replace: the tick reads the track's list again after the add, because
-  the list read before it is stale and a cover taken off through it answered
-  `0` and stayed — so a press leaves one front cover, and a tag that still
-  holds more than one says that instead of naming a format (rc22);
-- the old front cover: the host's `CoverList` is read through its own length
-  and indexes, and the replace tick takes the cover that was there off through
-  its `removeAsync` once the new one is on — so a replace leaves one picture,
-  and the report measures the cover this press wrote rather than the first one
-  the list reports;
+- the no-tag rule: the engine contains no cover call, and a choice that names
+  a tag destination is refused by name instead of written as a file — the one
+  shape that would put MediaMonkey's own PNG in every file again;
+- the preview: its temp file is named for the image it holds
+  (`typedTempPath`), and a folder size downloads into the album folder itself;
 - the scope: `mbzArt.js` writes no `Albums` or `Artists` row, never calls
   `applyCovers2AlbumAsync` or `setAlbumGuidAsync`, and the tab writes no cover
-  setting — so a `tagOnly` file gets its art in its own tag or folder and the
-  library rows are untouched.
+  setting — so a `tagOnly` file gets its art in its own folder and the library
+  rows are untouched.
 
 ### Checklist
 
-Built as `0.9.0-rc24` on 2026-12-06; the MediaMonkey checks at the end of this
+Built as `0.9.0-rc25` on 2026-12-06; the MediaMonkey checks at the end of this
 list are still open.
 
 - [x] `mbzArt.js`: index, image choice, size fallback, the setting, the download
       and the write, with the archive's errors as its own.
 - [x] `mbzFetch.js`: the shared queue, spacing and `User-Agent` exported; the
       `covers` cache bag; `CACHE_VERSION` 2.
-- [x] The cover tab: preview, rows, replace tick, **Save cover art**, status
-      line, and the drawn fallback panel for an installed page that has none.
-- [x] A size can go to both places: one download, the tag copy on every track
-      and one file beside them, with the folder half kept for a format that
-      cannot hold an image.
+- [x] The cover tab: preview, rows, the overwrite tick, **Save cover art**,
+      status line, and the drawn fallback panel for an installed page that has
+      none.
+- [x] No tag write: the image is saved in the album folder and the tags are
+      left alone, because MediaMonkey re-encodes every picture it stores — a
+      76.9 kB JPEG went in and the add answered 402.0 kB of `image/png` (rc24) —
+      and no setting or documented call keeps the image as given. A stored
+      `tag` or `both` destination reads as off, and a choice that still names
+      one is refused rather than written as a file.
 - [x] A size sent to the folder only saves a file: the image is downloaded
       straight into the album folder, so no `Cover` is made, no track's cover
       list is touched and nothing is committed — pointing them at the saved file
@@ -1178,9 +1144,9 @@ list are still open.
 - [x] The per-size name fields in the tab and on the configuration page, the
       validation where the name is typed, the collision sentence in both
       places, and the note that a name typed in the tab is not remembered.
-- [x] Files outside the library: cover art lands in the file's tag or beside it,
-      the folder is proposed from their own paths, and the album and artist rows
-      are untouched.
+- [x] Files outside the library: cover art lands beside the files, the folder
+      is proposed from their own paths, and the album and artist rows are
+      untouched.
 - [x] The preview file is reused by the write, and temp files are deleted when
       another release is loaded and on the window's next open; the close calls
       no host object, and a ring left turning stops in its own tick.
@@ -1199,17 +1165,17 @@ list are still open.
       list read through their own `then` rather than `window.localPromise` (rc2
       threw *promise.then1 is not a function*), and the preview started rather
       than returned into the index's chain.
-- [x] The tag write is handed a file named for its image (rc19): the temp name
-      said nothing about the JPEG in it, and MediaMonkey wrote a 293 kB PNG
-      into the tag for a 55.8 kB image.
+- [x] The no-tag rule is in the guard: the engine contains no cover call at
+      all, and a choice that still names a tag destination is refused by name
+      instead of being saved as a file nobody asked for.
 - [x] `tests/cover-path.test.js` written, `tests/tag-path.test.js` updated to
       four tabs, and the packager runs both.
 - [x] `AGENTS.md`, `TECHNICAL.md` and `README.md` describe the second write path
       and the setting; `info.json` at 0.9.0, test builds on rc channels because
       the cover API cannot be unit-tested.
 - [ ] Open the window on a release with front art: the preview draws, one size
-      lands with `coverStorage === 0`, another lands in the folder as
-      `cover.jpg`, and the library's cover is kept until replace is ticked.
+      lands in the folder as `cover.jpg`, a second lands beside it under its
+      own name, and no track's tag or cover list changes.
 - [ ] Open it on a release with `artwork: false`, on one with art but no front,
       and with the archive blocked: three different sentences, no request
       storm, and an unchanged Apply.
@@ -1219,6 +1185,16 @@ list are still open.
 
 ### Not in 0.9.0
 
+- **Writing cover art into tags.** MediaMonkey stores its own PNG whatever
+  picture it is handed: a 500 px JPEG of 76.9 kB went in through `addCoverAsync`
+  and the add itself answered 402.0 kB of `image/png` before anything was
+  committed, and a second press on another album answered the same way (rc24).
+  There is no artwork format setting and no documented call that sets the stored
+  picture's format, so a tag copy is a re-encoded image several times the size
+  of the cover in every file. 0.9.0 saves the image beside the files instead.
+  Picking this up again starts with a host call that stores the picture as it
+  arrives — `insertCoverAsync`, or the undocumented track and UI artwork calls
+  — and ends with the guard holding that call to a JPEG in the tag.
 - Back covers, booklets, medium images, and a picker for the archive's other
   images: the front is the cover, and the other types are counted in the tab.
 - Resizing, cropping or converting: a size is what the archive holds.

@@ -25,10 +25,10 @@ localRequirejs('mbzMbgid');
  * carries its channel separately, so a test build names it there.
  */
 var ADDON_VERSION = '0.9.0';
-    var BUILD_CHANNEL = 'rc24';   // '' for a release build
+    var BUILD_CHANNEL = 'rc25';   // '' for a release build
 
 /* Filled in by tools/build-mmip.js; empty when the dialog runs from source. */
-var BUILD_TIME = '2026-12-06 12:04';
+var BUILD_TIME = '2026-12-06 13:19';
 
 /* Restored whenever a release finally loads, so an error note does not linger. */
 var DEFAULT_NOTE = _('Nothing is written until Apply. Closing the window writes nothing.');
@@ -2247,12 +2247,9 @@ function init(params) {
         folders: [],
         folderTotal: 0,
         libraryLine: '',
-        libraryHasFront: false,
-        replace: false,
         // This press's answer to "a file of that name is already there":
         // kept under another name, or replaced. Never stored.
         overwrite: false,
-        preloaded: {},
         previewFile: '',
         result: '',
         retryable: false,
@@ -2337,7 +2334,6 @@ function init(params) {
         }
 
         coverTempFiles = [];
-        cover.preloaded = {};
         cover.previewFile = '';
     }
 
@@ -2548,7 +2544,7 @@ function init(params) {
 
     /**
      * The panel: preview, the library's own cover, one row per offered size,
-     * the folder, the replace tick, Save cover art and its line. It is built
+     * the folder, the overwrite tick, Save cover art and its line. It is built
      * here rather than written into the page, so an install whose page predates
      * the tab gets the same panel.
      */
@@ -2587,9 +2583,6 @@ function init(params) {
         var overwriteLabel = makeNode('label', '', '', _('Replace a file of that name already in the album folder'));
         var nameNote = makeNode('div', 'mbzNote mbzCoverNameNote', 'coverNameNote',
             _('These names apply to this window; set them for every album in Tools \u2192 Addons \u2192 Loves MBz \u2192 Configure.'));
-        var replaceRow = makeNode('div', 'flex row mbzCoverReplace mbzHidden', 'coverReplaceRow');
-        var replaceBox = coverCheckbox(false);
-        var replaceLabel = makeNode('label', '', '', _('Replace the front cover the library already has'));
         var actions = makeNode('div', 'flex row mbzCoverActions');
         var button = makeNode('div', 'button mbzButton mbzPrimary', 'btnSaveCover', _('Save cover art'));
         var retry = makeNode('div', 'button mbzButton mbzHidden', 'btnCoverRetry', _('Try again'));
@@ -2614,8 +2607,6 @@ function init(params) {
         folderRow.appendChild(folderLine);
         overwriteRow.appendChild(overwriteBox);
         overwriteRow.appendChild(overwriteLabel);
-        replaceRow.appendChild(replaceBox);
-        replaceRow.appendChild(replaceLabel);
         actions.appendChild(button);
         actions.appendChild(retry);
         actions.appendChild(result);
@@ -2626,7 +2617,6 @@ function init(params) {
         panel.appendChild(folderRow);
         panel.appendChild(overwriteRow);
         panel.appendChild(nameNote);
-        panel.appendChild(replaceRow);
         panel.appendChild(actions);
 
         UI.panelCover = panel;
@@ -2644,9 +2634,6 @@ function init(params) {
         UI.coverOverwriteRow = overwriteRow;
         UI.coverOverwriteBox = overwriteBox;
         UI.coverOverwriteLabel = overwriteLabel;
-        UI.coverReplaceRow = replaceRow;
-        UI.coverReplaceBox = replaceBox;
-        UI.coverReplaceLabel = replaceLabel;
         UI.btnSaveCover = button;
         UI.btnCoverRetry = retry;
         UI.coverResult = result;
@@ -2654,9 +2641,6 @@ function init(params) {
 
         window.localListen(button, 'click', saveCoverArt);
         window.localListen(retry, 'click', function () { refreshCoverAsync(); });
-        window.localListen(replaceBox, 'click', function () {
-            cover.replace = coverChecked(replaceBox);
-        });
         window.localListen(overwriteBox, 'click', function () {
             cover.overwrite = coverChecked(overwriteBox);
         });
@@ -2697,11 +2681,9 @@ function init(params) {
         if (UI.btnCoverRetry) show(UI.btnCoverRetry, cover.retryable);
     }
 
-    function coverDestinationText(where) {
-        if (where === 'folder') return _('Into the album folder');
-        if (where === 'both') return _('Into the tag and the album folder');
-
-        return _('Into the tag');
+    /** Where an offered size goes: 0.9.0 saves every size in the album folder. */
+    function coverDestinationText() {
+        return _('Into the album folder');
     }
 
     function coverResolutionText(choice) {
@@ -2747,13 +2729,9 @@ function init(params) {
                 name.appendChild(input);
             }
 
-            if (choice.where === 'tag') {
-                name.title = _('Only a size saved in the folder uses a file name.');
-            }
-
             nameCell.appendChild(name);
             row.appendChild(mbzTagCell(art.labelFor(choice.size)));
-            row.appendChild(mbzTagCell(coverDestinationText(choice.where)));
+            row.appendChild(mbzTagCell(coverDestinationText()));
             row.appendChild(nameCell);
             row.appendChild(mbzTagCell(coverResolutionText(choice), 'mbzNowrap'));
 
@@ -2805,7 +2783,6 @@ function init(params) {
         show(UI.coverTable, ready);
         show(UI.coverPreviewRow, ready);
         show(UI.coverNameNote, ready);
-        show(UI.coverReplaceRow, ready && cover.libraryHasFront);
         show(UI.btnSaveCover, ready && !state.readOnly);
         show(UI.coverResult, ready || !!cover.result);
 
@@ -2824,7 +2801,7 @@ function init(params) {
             var tagOnly = !!(state.scope && state.scope.tagOnly);
 
             UI.coverScope.textContent = tagOnly
-                ? _('These files are not in the library, so the artwork goes into their own tags or their folder.')
+                ? _('These files are not in the library, so the artwork is saved beside them, in their folder.')
                 : '';
             show(UI.coverScope, tagOnly);
         }
@@ -2849,13 +2826,11 @@ function init(params) {
 
         renderCoverRows();
 
-        var toFolder = cover.choices.some(function (choice) {
-            return choice.where === 'folder' || choice.where === 'both';
-        });
-        show(UI.coverFolderRow, toFolder);
-        show(UI.coverOverwriteRow, toFolder);
+        // Every size this release offers is a file in the album folder.
+        show(UI.coverFolderRow, true);
+        show(UI.coverOverwriteRow, true);
 
-        if (toFolder && UI.coverFolderLine) {
+        if (UI.coverFolderLine) {
             drawCoverFolderLine();
 
             var pickHost = UI.coverFolderRow;
@@ -2882,7 +2857,6 @@ function init(params) {
         var tracks = coverTrackList();
         var track = tracks[0];
 
-        cover.libraryHasFront = false;
         cover.libraryLine = '';
 
         if (!track || typeof track.loadCoverListAsync !== 'function') {
@@ -2924,7 +2898,6 @@ function init(params) {
                 else if (!storage) storage = _('in the album folder');
             });
 
-            cover.libraryHasFront = fronts.length > 0;
             cover.libraryLine = fronts.length
                 ? sprintf(_('Library: %s, %s, %s'),
                     countLabel(fronts.length, _('front cover'), _('front covers')),
@@ -2933,7 +2906,6 @@ function init(params) {
                 : _('Library: no cover art');
 
             if (UI.coverLibrary) UI.coverLibrary.textContent = cover.libraryLine;
-            show(UI.coverReplaceRow, cover.phase === 'ready' && cover.libraryHasFront);
         }, function () {
             cover.libraryLine = _('Library: the cover list could not be read.');
             if (UI.coverLibrary) UI.coverLibrary.textContent = cover.libraryLine;
@@ -3090,8 +3062,6 @@ function init(params) {
             cover.folder = proposal.folder;
             cover.folders = proposal.folders;
             cover.folderTotal = proposal.total;
-            cover.replace = false;
-            coverUncheck(UI.coverReplaceBox);
             cover.overwrite = false;
             coverUncheck(UI.coverOverwriteBox);
 
@@ -3124,11 +3094,10 @@ function init(params) {
         if (cover.previewFile) forgetTempFile(cover.previewFile);
 
         cover.previewFile = '';
-        cover.preloaded = {};
         if (UI.coverPreview) UI.coverPreview.removeAttribute('src');
     }
 
-    /** The preview's file is the file a write of that size uses. */
+    /** The preview: its own download into a temp file, swept on the next open. */
     function downloadPreviewAsync(token) {
         var choice = cover.choices.filter(function (item) { return item.url; })[0];
 
@@ -3138,13 +3107,6 @@ function init(params) {
             if (window._cleanUpCalled || token !== cover.token || !file) return null;
 
             cover.previewFile = file;
-            cover.preloaded[choice.size] = {
-                file: file,
-                url: choice.url,
-                size: choice.wroteSize || choice.size,
-                requested: choice.size,
-                stepped: !!choice.stepped
-            };
             rememberCoverTemp([file]);
             renderCover();
 
@@ -3168,90 +3130,7 @@ function init(params) {
         return input ? String(input.value || '') : choice.name;
     }
 
-    /** `47.0 kB` or `1.2 MB`, for a size the host measured. */
-    function sizeText(bytes) {
-        if (!bytes || bytes <= 0) return '';
-
-        if (bytes >= 1048576) return (Math.round(bytes / 104857.6) / 10).toFixed(1) + ' MB';
-
-        return (Math.round(bytes / 102.4) / 10).toFixed(1) + ' kB';
-    }
-
-    /**
-     * What the host stored, beside the file it was given. The tag's picture is
-     * written by MediaMonkey, so the two can differ; the report says both
-     * figures so a tag copy that is not the downloaded file is visible rather
-     * than assumed (0.9.0-rc18).
-     */
-    function coverStoredText(stored) {
-        if (!stored) return '';
-
-        // A tag that still holds two front covers is not a tag the figures
-        // below are about: the replace could not take the old picture off, so
-        // say that instead of naming a format (0.9.0-rc22).
-        if (stored.frontCovers > 1) {
-            return sprintf(_('The tag still holds %s, so this press could not take the cover that was there off.'),
-                countLabel(stored.frontCovers, _('front cover'), _('front covers')));
-        }
-
-        var tag = sizeText(stored.tagBytes);
-        var given = sizeText(stored.givenBytes);
-        var grown = sizeText(stored.grown);
-        var tagType = stored.tagType || '';
-        var givenType = stored.givenType || '';
-        // The tag's picture is the host's copy, so it can be another format
-        // than the file it was handed. Say whose copy it is, instead of naming
-        // a PNG as if this window had written one (0.9.0-rc20).
-        var converted = tagType && givenType && tagType !== givenType;
-        var said = '';
-
-        if (converted) {
-            said = sprintf(_('MediaMonkey stored its own %s%s in the tag instead of the %s%s it was given'),
-                tagType, tag ? sprintf(_(' (%s)'), tag) : '',
-                givenType, given ? sprintf(_(' (%s)'), given) : '');
-            // Which of the two calls put it there is what a host that changes
-            // the picture's format has to be read by (0.9.0-rc23).
-            said += stored.movedIntoTag
-                ? _(' after the picture was moved from the file into the tag')
-                : _(' with the commit, without a move into the tag');
-        } else if (tag) {
-            said = sprintf(_('MediaMonkey holds the tag copy%s at %s'),
-                tagType ? sprintf(_(' as %s'), tagType) : '', tag);
-        } else if (tagType) {
-            said = sprintf(_('MediaMonkey holds the tag copy%s'), sprintf(_(' as %s'), tagType));
-        }
-
-        if (grown) {
-            said = said ? sprintf(_('%s and the file grew by %s'), said, grown)
-                : sprintf(_('The file grew by %s'), grown);
-        }
-
-        if (!converted && given) {
-            said = said ? sprintf(_('%s; the image it was given is %s'), said, given)
-                : sprintf(_('The image the host was given is %s'), given);
-        }
-
-        // Which of the host's two calls changed the picture. The add answered
-        // with a picture of its own before anything was committed, so the
-        // report can place a re-encoding at the add or at the commit instead of
-        // only saying the tag copy is not the file (0.9.0-rc24).
-        var stop = '.';
-
-        if (converted && (stored.addedType || stored.addedBytes)) {
-            var addedAt = sizeText(stored.addedBytes);
-            var addedWas = (stored.addedType || _('a picture'))
-                + (addedAt ? sprintf(_(' (%s)'), addedAt) : '');
-
-            said += ' ' + (stored.addedType === tagType
-                ? sprintf(_('The add had already answered %s, so the host re-encoded the picture when it added it.'), addedWas)
-                : sprintf(_('The add had answered %s, so the commit is what re-encoded it.'), addedWas));
-            stop = '';
-        }
-
-        return said ? said + stop : '';
-    }
-
-    /** One sentence per destination: what was written, kept, skipped, failed. */
+    /** One sentence per destination: what was written, refused or failed. */
     function coverReportText(result) {
         var parts = [];
 
@@ -3269,6 +3148,14 @@ function init(params) {
                 return;
             }
 
+            // A window left open across the change can still hand over a tag
+            // row; this release writes no tag, and says so instead of saving a
+            // file the reader did not ask for (0.9.0-rc25).
+            if (choice.refused === 'no-tag-write') {
+                parts.push(sprintf(_('%s was not written: this version saves cover art into the album folder, not into tags.'), label));
+                return;
+            }
+
             if (choice.refused === 'same-art') {
                 parts.push(sprintf(_('%s was not written: the archive has no image bigger than the %s one, so it is the same picture%s.'),
                     label,
@@ -3278,26 +3165,7 @@ function init(params) {
             }
 
             if (choice.written) {
-                if (choice.where === 'folder') {
-                    parts.push(sprintf(_('Wrote %s into the album folder as %s.'), label, name));
-                } else if (choice.where === 'both') {
-                    parts.push(sprintf(_('Wrote %s into the tag on %s and into the album folder as %s.'),
-                        label, countLabel(choice.written, _('track'), _('tracks')), name));
-                } else {
-                    parts.push(sprintf(_('Wrote %s into the tag on %s.'), label,
-                        countLabel(choice.written, _('track'), _('tracks'))));
-                }
-            }
-
-            if (choice.replacedCovers) {
-                parts.push(sprintf(_('Replaced the front cover that was there on %s.'),
-                    countLabel(choice.replacedCovers, _('track'), _('tracks'))));
-            }
-
-            if (choice.stored) {
-                var stored = coverStoredText(choice.stored);
-
-                if (stored) parts.push(stored);
+                parts.push(sprintf(_('Wrote %s into the album folder as %s.'), label, name));
             }
 
             if (choice.replaced && choice.written) {
@@ -3308,20 +3176,6 @@ function init(params) {
                 parts.push(sprintf(_('%s was not available, so %s was written.'),
                     choice.size + ' px',
                     choice.wroteSize === 'original' ? _('the original') : choice.wroteSize + ' px'));
-            }
-
-            if (choice.kept) {
-                parts.push(sprintf(_('Kept the cover already there on %s.'),
-                    countLabel(choice.kept, _('track'), _('tracks'))));
-            }
-
-            if (choice.skippedFormat) {
-                parts.push(sprintf(_('%s skipped: the format cannot hold an image.'),
-                    countLabel(choice.skippedFormat, _('track'), _('tracks'))));
-            }
-
-            if (choice.failed && choice.failed.length) {
-                parts.push(sprintf(_('%s failed.'), countLabel(choice.failed.length, _('track'), _('tracks'))));
             }
 
             if (choice.message) parts.push(choice.message);
@@ -3346,24 +3200,14 @@ function init(params) {
             return;
         }
 
-        var tracks = coverTrackList().filter(function (track) { return track && track.path; });
-
-        if (!tracks.length) {
-            setCoverResult(_('These tracks have no file that can hold artwork.'));
-            return;
-        }
-
         cover.busy = true;
         setBusy(true);
         setCoverResult(_('Writing the cover art...'));
 
         var plan = {
             index: cover.index,
-            tracks: tracks,
             folder: coverFolderValue(),
-            replace: cover.replace,
-            overwrite: cover.overwrite,
-            preloaded: cover.preloaded
+            overwrite: cover.overwrite
         };
         var choices = rows.map(function (choice) {
             return {
@@ -3377,7 +3221,6 @@ function init(params) {
         var work = art.applyCoverAsync(plan, choices).then(function (result) {
             if (window._cleanUpCalled) return;
 
-            rememberCoverTemp(result.tempFiles);
             setCoverResult(coverReportText(result));
             refreshCoverLibraryLine();
         });

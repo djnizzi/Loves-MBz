@@ -719,138 +719,62 @@ path. `mbzFetch.js` supplies the queue (`enqueueAsync`), the spacing
   behind it. `parseIndex` keeps **approved**
   images only (a pending image is not the cover the community accepted), folds
   the deprecated `small`/`large` aliases into 250/500, and records the original
-  URL. `chooseImage` and `downloadSizeAsync` step 250 → 500 → 1200 → original
+  URL. `chooseImage` and `saveFileAsync` step 250 → 500 → 1200 → original
   when a size is absent, or when its thumbnail 404s — MusicBrainz documents a
   backlog in thumbnail derivation, so a missing file is a step, not an error.
   The parsed index joins `window.lovesMBzFetchCache` under `covers`
   (`CACHE_VERSION` 2, 8 entries, 30 minutes); image bytes never do.
 - **The setting.** `lovesMBzCoverArt` is JSON text, because MediaMonkey's
   `getValue` hands back only scalars: `{ version: 1, sizes: { '500': { where,
-  name }, … } }`, with `where` one of `off`, `tag`, `folder`, `both`. Defaults
-  are 500
-  into the tag and the rest off, named `cover-250`, `cover-500`, `cover-1200` and
-  `cover-original`. A missing or other-versioned setting falls back to those
-  defaults; a stored map is the user's answer, so a size it leaves out is off. A
-  name that is not a file name (a separator, a drive letter, `..`) falls back to
-  the default. The configuration page keeps the same rule in full — it cannot
+  name }, … } }`, with `where` one of `off` and `folder` — the folder is the
+  only place 0.9.0 writes, so `tag` and `both` are gone. The defaults are 500
+  into the album folder and the rest off, named `cover-250`, `cover-500`,
+  `cover-1200` and `cover-original`. A missing or other-versioned setting falls
+  back to those defaults; a stored map is the user's answer, so a size it leaves
+  out is off, and a destination this build does not write is off too, rather
+  than becoming a file. A name that is not a file name (a separator, a drive
+  letter, `..`) falls back to the default. The configuration page keeps the same rule in full — it cannot
   load the add-on's modules — and the cover guard holds the two to the same
   fixtures; the package writes `coverSizes()` into `config.html` as
   `data-covers`, so the page carries no list of its own.
-- **The write.** `applyCoverAsync(plan, choices)` downloads each size once per
-  call (`utils.web.getURLContentAsync` into `getTempFilePathAsync()`, with our
-  `User-Agent`), so no image bytes pass through the dialog's JavaScript. The
-  temp name is `typedTempPath`'s: the image's own extension from the URL
-  (`.jpg` for the archive's thumbnails), because MediaMonkey writes the tag's
-  picture from the file it is handed and a nameless temp file came back as a PNG
-  (rc18: 55.8 kB given, 293 kB PNG kept). Every
+- **The write, and no tag.** `applyCoverAsync(plan, choices)` writes one file
+  per size: `utils.web.getURLContentAsync(url, { filePath })` straight into
+  `joinPath(folder, name)`, with our `User-Agent`, so no image bytes pass
+  through the dialog's JavaScript and no `Cover` is made. Nothing is added to a
+  track, nothing is committed and no cover list is read. **0.9.0 writes no tag**:
+  MediaMonkey stores its own PNG in a tag whatever picture it is handed — the
+  add itself answered a 402.0 kB `image/png` for a 76.9 kB JPEG, before any
+  commit (0.9.0-rc24) — and no artwork setting or documented call sets the stored
+  picture's format, so a tag copy would be a re-encoded image several times the
+  size of the file. A choice that still names a tag destination is refused
+  (`no-tag-write`) rather than saved as a file nobody asked for.
+  `saveToFileFolder` was the other way to make a file and it needs a `Cover`,
+  which is a track's list: rc12 wrote those bytes into the tag on the commit that
+  followed, rc14 pointed every track at the saved file, and the add → save →
+  take-it-back-off round trip stalled the second size of a press (rc15). Every
   download is bounded (`boundedAsync`: 60 s, 180 s for the original), because
   `getURLContentAsync` has no timeout of its own and a stalled transfer left the
-  tab on its ring with nothing said (rc15). Into
-  the tag: `track.addCoverAsync(file)`, then `move2TagAsync()` when the host's
-  global image location put it in the folder, then `commitAsync()`. Into the
-  folder: `utils.web.getURLContentAsync(url, { filePath })` straight into
-  `joinPath(folder, name)` — no `Cover` is made, so no track's cover list is
-  touched and nothing is committed. `saveToFileFolder` was the only other way to
-  make a file and it needs a `Cover`, which is a track's list: rc12 wrote those
-  bytes into the tag on the commit that followed, rc14 pointed every track at the
-  saved file, and the add → save → take-it-back-off round trip stalled the second
-  size of a press (rc15). A file of that name already in the folder is kept and
-  the image is written beside it, under the next free name the add-on counts
-  (`cover_2.jpg`) with `app.filesystem.fileExistsAsync`; the cover tab's
-  **Replace a file of that name already in the album folder** tick deletes that
-  file first (`deleteFileAsync`), and a file that will not go is refused as
-  `file-locked` before anything is downloaded. `both`
-  is the two halves of one size, from that one download: every track gets the tag
-  copy read from the file in the folder — a format that cannot hold an image
-  keeps the folder half and is counted once in `skippedFormat`.
-  `canFileStoreImages` false (WAV, some APE) is
-  reported as skipped and never written somewhere else. A track with a front
-  cover is kept unless `plan.replace`. Two folder sizes that resolve to one file
-  name write the first and refuse the second, by name. A size whose picture is
-  no bigger than one this press already wrote is that same picture: `measureAsync`
-  asks the image the size would use for its pixel size first (`probeSizeAsync`: a
-  `Range` request for 16 kB, answered `206` by the archive's storage across its
-  redirects, read by `imageDimensions` from PNG's IHDR or JPEG's frame header),
-  because the archive has no field for it — it lists a `1200` thumbnail for a
-  500 px image and answers that URL with the 500 px bytes, and an older index
-  has no `1200` at all, so the size steps up to a 500 px original. `pictures`
-  keeps each picture the press wrote, and `repeatedSize` refuses the later one
-  (`same-art`) before any of its work: no second download, no second file. A
-  probe that cannot say (`null`: a refused range, a host without
-  `responseType`, a timeout) leaves the size to be written as before. The
-  tag's picture is the host's, not the module's: `addCoverAsync` hands the file
-  to MediaMonkey's store and `commitAsync` writes that store into the tag, so
-  what the tag holds is what the host kept, and nothing in this API promises it
-  is the bytes downloaded. A press therefore measures both for the first track
-  it writes — the file it was given (`getFileSizeAsync`), the picture the host
-  names (`getSizeInfoAsync` and `pictureType`), and the growth of the track —
-  and the report says them in one sentence, so a host that re-encodes an image
-  is visible instead of assumed. A track's covers are the host's list, not an
-  array: `loadCoverListAsync` answers with a `CoverList`, whose `length` and
-  `getValue` are read under its `locked` (`listCovers`), and whose `removeAsync`
-  deletes a cover — read as an array it held nothing, so a front cover that was
-  already there was never seen (rc20). With `plan.replace` the front covers that
-  were there are taken off after the new picture is on, so a replace leaves one
-  cover, and what is measured is `addedCoverAsync`'s cover — a front cover that
-  was not in the list before the add — with `givenType` (the file's own name)
-  letting the report say when the host's copy is another format. **The replace
-  tick reads the list again after the add.** The list read before it is stale,
-  and a cover taken off through it answered `0` and stayed: the tag kept two
-  front covers, and the report measured the picture that was there while
-  MediaMonkey's own Artwork tab keeps a JPEG at its own size. So the tick reads
-  the track's list once the new picture is on and takes off every front cover
-  but this press's — `addedFrom` and `sameCover` name it by object or by the
-  key the host gives it — and `addedCoverInfoAsync` carries the number of front
-  covers the tag holds (`frontCovers`), which a press that could not take the
-  old picture off reports instead of naming a format it cannot vouch for
-  (rc22). **The commit is what puts the picture in the tag.** MediaMonkey's own
-  Artwork tab adds the image and saves the track — `addCoverAsync`, then
-  `commitAsync`, no separate move — and a JPEG added there stays a JPEG at its
-  own size. The add-on called `move2TagAsync` before the commit, and on this
-  host that move answered a 55.8 kB JPEG with the host's own 293.0 kB PNG. So
-  the press commits first, and calls `move2TagAsync` only for a cover the
-  commit left outside the tag (`pictureInTag`: storage 0 and no
-  `picturePath`), followed by the commit that writes it; `movedIntoTag` says
-  which of the two put the picture there, so the report places a format the
-  host changed (rc23). **Which call changed it.** A host that re-encodes can do
-  it at either call, and only the add's own answer — `coverAddedFactsAsync`,
-  read before any commit: `pictureType`, the size `getSizeInfoAsync` names,
-  `coverStorage` and `picturePath` — says which. The press keeps that answer
-  (`addedType`, `addedBytes`) beside the tag's and the report says either that
-  the add had already answered the PNG, or that the add had answered the JPEG
-  and the commit is what re-encoded it. The format the host was *given* is the
-  image's own, read from the first bytes the size probe already fetches
-  (`imageFormat`), because the name a file was written under proves nothing: a
-  PNG served for a `.jpg` URL is reported as a PNG (rc24). Failures are collected
-  per track and per size, and the window reports them in one line per
-  destination. Temp files are deleted on the window's next open, never from the
-  close itself — a host call while MediaMonkey tears the page down (`unload`)
-  raised *Invalid pointer operation* on the main window at the next library
-  action in rc9, so `cleanUpWindow` only lists them and `sweepCoverTemps`
-  deletes them once there is a live host to answer. A ring still turning at the
-  close stops in its own tick; the file fetched
-  for the preview is passed back as `plan.preloaded`, so it is the file the
-  write uses.
-- **The tab.** `buildCoverPanel` draws the panel in the window from the page's
-  mount point, like the field table, so an installed page that predates the tab
-  gets the same one. It shows the library's own cover line from the first
-  selected track's `loadCoverListAsync()`, the size rows the setting leaves on,
-  the folder proposal (`proposeFolder`: most frequent directory, ties in
-  selection order, tracks with no path ignored), the replace tick and the
-  overwrite tick — each press's answer, never stored. A redraw reads the ticks
-  off the rows it is about to replace, because the preview landing redraws the
-  tab after a click and a row rebuilt from the archive's own answer wrote a size
-  the user had switched off (rc12). Nothing
-  in the tab writes the setting.
-
-  The tab's work runs on the engine's own promises and on the host's own `then`.
-  `window.localPromise` adopts what it is given through MediaMonkey's promise
-  methods, and handing it the archive's `async` result and the first track's
-  cover list raised **promise.then1 is not a function** on the tab's first open
-  (0.9.0-rc2). The index, the download and the write are read through their own
-  `then`; the preview is started rather than returned into the index's chain, so
-  no promise of the tab's is adopted by another; and a host that hands back no
-  promise leaves the library line empty instead of taking the tab down.
+  tab on its ring with nothing said (rc15). A file of that name already in the
+  folder is kept and the image is written beside it, under the next free name the
+  add-on counts (`cover_2.jpg`) with `app.filesystem.fileExistsAsync`; the cover
+  tab's **Replace a file of that name already in the album folder** tick deletes
+  that file first (`deleteFileAsync`), and a file that will not go is refused as
+  `file-locked` before anything is downloaded. Two folder sizes that resolve to
+  one file name write the first and refuse the second, by name. A size whose
+  picture is no bigger than one this press already wrote is that same picture:
+  `measureAsync` asks the image the size would use for its pixel size first
+  (`probeSizeAsync`: a `Range` request for 16 kB, answered `206` by the archive's
+  storage across its redirects, read by `imageDimensions` from PNG's IHDR or
+  JPEG's frame header), because the archive has no field for it — it lists a
+  `1200` thumbnail for a 500 px image and answers that URL with the 500 px bytes,
+  and an older index has no `1200` at all, so the size steps up to a 500 px
+  original. `pictures` keeps each picture the press wrote, and `repeatedSize`
+  refuses the later one (`same-art`) before any of its work: no second download,
+  no second file. A probe that cannot say (`null`: a refused range, a host
+  without `responseType`, a timeout) leaves the size to be written as before.
+  **Its own preview,** not the write's download: `downloadAsync` fetches the
+  image into `getTempFilePathAsync()` under the name its URL serves
+  (`typedTempPath`), and the window deletes that file on its next open.
 
 ### The release response, field by field
 

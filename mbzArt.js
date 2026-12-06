@@ -15,16 +15,21 @@
  * group has. `artwork: false` therefore starts the group path rather than
  * ending the tab, and the group's index is cached under its own key.
  *
- * Artwork is the add-on's second write path, beside `mbzApply`. It writes no
- * native field and no extended tag: only cover lists, through MediaMonkey's own
- * cover API, and it never touches `Albums` or `Artists` — a selection outside
- * the library gets its art in its own files and nowhere else.
+ * Artwork is the add-on's second write path, beside `mbzApply`. In 0.9.0 it
+ * writes files in the album folder and nothing else: no native field, no
+ * extended tag, no track's cover list, and no `Albums` or `Artists` row. A
+ * picture written into a tag is that host's own PNG whatever it is handed — a
+ * 500 px JPEG of 76.9 kB went in through `addCoverAsync` and the add itself
+ * answered 402.0 kB of `image/png` (0.9.0-rc24) — and there is no artwork
+ * format setting and no documented call that sets the stored picture's format,
+ * so a tag write would put a bloated PNG in every file. That work waits for a
+ * later release; `README.md` and `ROADMAP.md` say so.
  *
  * The setting is a destination and a file name per size, stored as JSON text
  * because MediaMonkey's `getValue` hands back only scalars. The parsed archive
- * index joins the shared release cache; image bytes never do — a size is
- * downloaded into a temp file, used for the write and deleted when the window
- * closes.
+ * index joins the shared release cache; image bytes never do — the window's
+ * preview is downloaded into a temp file and deleted when the window next
+ * opens.
  */
 
 (function () {
@@ -63,15 +68,21 @@
     ];
 
     /*
-     * One image in the tag is what a player almost always needs, and it changes
-     * nothing until someone presses Save cover art. 500 rather than 250 because
-     * 250 reads small on a modern screen, and rather than the original because
-     * a 4 MB PNG inside every file is a surprise.
+     * One file beside the album's own is what a player almost always uses, and
+     * it changes nothing until someone presses Save cover art. 500 rather than
+     * 250 because 250 reads small on a modern screen, and rather than the
+     * original because a multi-megabyte upload is a surprise in an album
+     * folder.
      */
-    var DEFAULT_WHERE = { '250': 'off', '500': 'tag', '1200': 'off', original: 'off' };
+    var DEFAULT_WHERE = { '250': 'off', '500': 'folder', '1200': 'off', original: 'off' };
     var DEFAULT_NAMES = { '250': 'cover-250', '500': 'cover-500', '1200': 'cover-1200', original: 'cover-original' };
 
-    var WHERE_VALUES = ['off', 'tag', 'folder', 'both'];
+    /*
+     * The folder is the only place 0.9.0 writes a cover. `tag` and `both` were
+     * sizes in the rc builds; a stored one of those is turned off below rather
+     * than turned into a file.
+     */
+    var WHERE_VALUES = ['off', 'folder'];
 
     function sizeKeys() {
         return SIZES.map(function (size) { return size.key; });
@@ -108,11 +119,12 @@
     }
 
     /**
-     * The setting as this build reads it. A missing or unreadable setting, a
-     * setting from another version, an unknown destination and a name that is
-     * not a file name each fall back one value at a time, so one hand-edited
-     * entry cannot take the rest with it. A stored map is the user's answer: a
-     * size it leaves out is off, and an empty map means every size is off.
+     * The setting as this build reads it. A missing or unreadable setting and a
+     * setting from another version fall back to the defaults; an unknown
+     * destination and a name that is not a file name each fall back one value at
+     * a time, so one hand-edited entry cannot take the rest with it. A stored
+     * map is the user's answer: a size it leaves out is off, and an empty map
+     * means every size is off.
      */
     function normalizeSetting(value) {
         var stored = value;
@@ -142,8 +154,11 @@
                 return;
             }
 
+            // A destination this build no longer writes — `tag` or `both` from
+            // an rc build — is off: turning it into a folder file would save
+            // something the reader never asked for (0.9.0-rc25).
             sizes[size.key] = {
-                where: WHERE_VALUES.indexOf(entry.where) === -1 ? DEFAULT_WHERE[size.key] : entry.where,
+                where: WHERE_VALUES.indexOf(entry.where) === -1 ? 'off' : entry.where,
                 name: cleanName(entry.name) || DEFAULT_NAMES[size.key]
             };
         });
@@ -600,42 +615,13 @@
         return null;
     }
 
-    /**
-     * The format a picture's own first bytes name, or '' when they say none.
-     *
-     * The name a file was written under says nothing about what it holds: the
-     * archive can answer a PNG for a URL that ends `.jpg`, and a report that
-     * read the extension called it an image/jpeg (0.9.0-rc24).
-     */
-    function imageFormat(buffer) {
-        var bytes = toBytes(buffer);
-
-        if (!bytes || bytes.length < 12) return '';
-
-        if (bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4E && bytes[3] === 0x47) {
-            return 'image/png';
-        }
-
-        if (bytes[0] === 0xFF && bytes[1] === 0xD8) return 'image/jpeg';
-
-        if (bytes[0] === 0x47 && bytes[1] === 0x49 && bytes[2] === 0x46) return 'image/gif';
-
-        if (bytes[0] === 0x52 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x46
-            && bytes[8] === 0x57 && bytes[9] === 0x45 && bytes[10] === 0x42 && bytes[11] === 0x50) {
-            return 'image/webp';
-        }
-
-        return '';
-    }
-
-    /** What a probe's bytes say: the pixels, and the format the file carries. */
+    /** What a probe's bytes say: the picture's pixels, or zero when they say none. */
     function probedPicture(buffer) {
         var size = imageDimensions(buffer);
 
         return {
             width: (size && size.width) || 0,
-            height: (size && size.height) || 0,
-            type: imageFormat(buffer)
+            height: (size && size.height) || 0
         };
     }
 
@@ -695,9 +681,8 @@
     /*
      * One probe per URL per window.
      *
-     * The write reads the format the host is given from the same few kilobytes
-     * it already fetches to learn the picture's pixels, so a size is asked
-     * about once however many times its image is wanted (0.9.0-rc24).
+     * Two sizes of one press can name one picture, so a URL is asked about once
+     * however many sizes reach it.
      */
     var probeAnswers = {};
 
@@ -707,17 +692,6 @@
         if (!probeAnswers[url]) probeAnswers[url] = probeSizeAsync(url);
 
         return probeAnswers[url];
-    }
-
-    /** The format the image at a URL carries, or '' when nothing will say. */
-    async function probedTypeAsync(url) {
-        try {
-            var probed = await probeCachedAsync(url);
-
-            return (probed && probed.type) || '';
-        } catch (e) {
-            return '';
-        }
     }
 
     /**
@@ -738,8 +712,7 @@
             size: chosen.size,
             requested: sizeKey,
             width: probed.width,
-            height: probed.height,
-            type: probed.type || ''
+            height: probed.height
         };
     }
 
@@ -901,125 +874,9 @@
         });
     }
 
-    /*
-     * What MediaMonkey really holds.
-     *
-     * The tag's picture is written by the host, not by this module: the image
-     * goes in through `addCoverAsync`, the host puts it in its own store, and
-     * the commit writes that store into the tag. Nothing promises the bytes in
-     * the tag are the bytes of the file the size downloaded, and a report that
-     * assumed they were could not tell a host that keeps an image from a host
-     * that re-encodes it (0.9.0-rc18). So a press measures both: the file it
-     * handed over, and the picture the host says it stored.
-     */
-
-    /** A picture's size in bytes from whatever shape the host names it, or 0. */
-    function bytesOf(value) {
-        if (typeof value === 'number' && isFinite(value) && value > 0) return Math.round(value);
-
-        if (typeof value === 'string' && value) {
-            var text = value.replace(',', '.');
-            var withUnit = /(\d+(?:\.\d+)?)\s*([km])?b/i.exec(text);
-            var bare = withUnit || /(\d+(?:\.\d+)?)/.exec(text);
-
-            if (!bare) return 0;
-
-            var number = parseFloat(bare[1]);
-            if (isNaN(number) || number <= 0) return 0;
-
-            var unit = (withUnit && withUnit[2] ? withUnit[2] : '').toLowerCase();
-
-            return Math.round(number * (unit === 'm' ? 1048576 : unit === 'k' ? 1024 : 1));
-        }
-
-        if (value && typeof value === 'object') {
-            var keys = ['size', 'bytes', 'byteSize', 'byteLength', 'fileSize', 'length'];
-
-            for (var i = 0; i < keys.length; i++) {
-                if (value[keys[i]] === undefined) continue;
-
-                var found = bytesOf(value[keys[i]]);
-                if (found) return found;
-            }
-        }
-
-        return 0;
-    }
-
-    /** A file's size in bytes, or 0 when the host will not say. */
-    async function fileBytesAsync(path) {
-        var fs = hostFilesystem();
-
-        if (!fs || !path || typeof fs.getFileSizeAsync !== 'function') return 0;
-
-        try {
-            return bytesOf(await fs.getFileSizeAsync(path));
-        } catch (e) {
-            return 0;
-        }
-    }
-
     /**
-     * One cover as the host describes it: the format its store names, and the
-     * size of the picture it holds. `getSizeInfoAsync` is undocumented, so the
-     * answer is read defensively and a host that will not say is 0 — a
-     * measurement must never fail a write.
-     */
-    async function coverFactsAsync(cover) {
-        var facts = {
-            type: String((cover && cover.pictureType) || ''),
-            bytes: 0
-        };
-
-        if (!cover) return facts;
-
-        try {
-            if (typeof cover.getSizeInfoAsync === 'function') {
-                facts.bytes = bytesOf(await cover.getSizeInfoAsync());
-            }
-
-            if (!facts.bytes && typeof cover.getInfoAsync === 'function') {
-                facts.bytes = bytesOf(await cover.getInfoAsync());
-            }
-        } catch (e) {
-            facts.bytes = 0;
-        }
-
-        return facts;
-    }
-
-    /**
-     * What the host says about the cover it has just added, before any commit:
-     * the picture's format and size, and where it says the picture sits.
-     *
-     * A host that stores its own image can change it at either call — the add
-     * that hands the file over, or the commit that writes the tag — and only
-     * the add's own answer, read before the commit, can say which
-     * (0.9.0-rc24).
-     */
-    async function coverAddedFactsAsync(cover) {
-        var facts = await coverFactsAsync(cover);
-        var storage = null;
-        var path = '';
-
-        try {
-            if (typeof cover.coverStorage === 'number') storage = cover.coverStorage;
-        } catch (e) {
-            storage = null;
-        }
-
-        try {
-            path = String(cover.picturePath || '');
-        } catch (e) {
-            path = '';
-        }
-
-        return { type: facts.type, bytes: facts.bytes, storage: storage, path: path };
-    }
-
-    /**
-     * One download into a named file: a temp file, or the album folder's own.
-     * The bytes never enter the dialog either way.
+     * One download into a named file: the window's preview, or the album
+     * folder's own. The bytes never enter the dialog either way.
      */
     async function downloadIntoAsync(url, file, sizeKey) {
         var utils = hostUtils();
@@ -1042,17 +899,14 @@
     }
 
     /*
-     * The name the host is given the picture under.
+     * The name the window's preview is downloaded under.
      *
-     * `getTempFilePathAsync` names a temp file, not an image, and MediaMonkey
-     * writes the tag's picture from the file it is handed: a 55.8 kB JPEG given
-     * to it under a name that says nothing came back as a 293 kB PNG inside the
-     * tag (0.9.0-rc18). So the file the tag half is given is named for the
-     * image its URL serves; the bytes are still the download's own.
-     *
-     * A temp name that already carries that extension is left alone; one with
-     * another image's extension has it replaced, so `.png` never sits over JPEG
-     * bytes; one with no image extension at all gets the extension appended.
+     * `getTempFilePathAsync` names a temp file, not an image, and a name that
+     * says nothing about what it holds is a file the page's `img` has to
+     * sniff. So the temp file is named for the image its URL serves: one that
+     * already carries that extension is left alone, one with another image's
+     * extension has it replaced, so `.png` never sits over JPEG bytes, and one
+     * with no image extension at all gets the extension appended.
      */
     function typedTempPath(temp, url) {
         var path = String(temp || '');
@@ -1067,7 +921,7 @@
         return (current ? path.slice(0, path.length - current[0].length) : path) + extension;
     }
 
-    /** One download into a temp file, for the tag half and the preview. */
+    /** One download into a temp file, for the window's preview. */
     async function downloadAsync(url, sizeKey) {
         var utils = hostUtils();
 
@@ -1078,52 +932,7 @@
         var file = await utils.getTempFilePathAsync();
         if (!file) throw makeError(_('MediaMonkey could not give the artwork a temp file.'), 'no-temp-file');
 
-        // The tag's copy is written from this file, so it carries the image's
-        // own name before the host ever sees it (0.9.0-rc19).
         return downloadIntoAsync(url, typedTempPath(file, url), sizeKey);
-    }
-
-    /**
-     * Downloads the size asked for, stepping up when that file is not there.
-     * Only a missing file steps up: an unreachable host is the caller's answer,
-     * not a reason to try three more URLs.
-     */
-    async function downloadSizeAsync(index, sizeKey) {
-        var image = frontImage(index);
-        if (!image) throw makeError(_('The Cover Art Archive has no artwork for this release.'), 'no-art');
-
-        var ladder = sizeLadder(sizeKey);
-        var tried = [];
-        var lastError = null;
-
-        for (var i = 0; i < ladder.length; i++) {
-            var url = urlForSize(image, ladder[i]);
-            if (!url) continue;
-
-            try {
-                var file = await downloadAsync(url, ladder[i]);
-
-                return {
-                    file: file,
-                    url: url,
-                    size: ladder[i],
-                    requested: sizeKey,
-                    stepped: ladder[i] !== sizeKey,
-                    tried: tried.concat(ladder[i])
-                };
-            } catch (e) {
-                lastError = e;
-                var code = e && e.mbzCode;
-
-                // A thumbnail can 404 while the image exists, so that is a
-                // step, not a failure. Everything else is reported as it is.
-                if (code !== 'no-art' && code !== 'http') throw e;
-
-                tried.push(ladder[i]);
-            }
-        }
-
-        throw lastError || makeError(_('The Cover Art Archive has no artwork for this release.'), 'no-art');
     }
 
     function hostFilesystem() {
@@ -1317,258 +1126,6 @@
         return text + (text.indexOf('\\') !== -1 ? '\\' : '/') + name;
     }
 
-    function canStoreImages(path) {
-        var utils = hostUtils();
-        if (!utils || typeof utils.canFileStoreImages !== 'function') return true;
-
-        try {
-            return utils.canFileStoreImages(path) !== false;
-        } catch (e) {
-            return true;
-        }
-    }
-
-    /** MediaMonkey's own front-cover mark, whichever shape the host reports. */
-    function isFrontCover(cover) {
-        if (!cover) return false;
-        if (cover.isFront === true) return true;
-        if (typeof cover.coverType === 'string') return cover.coverType.toLowerCase() === 'front';
-
-        return cover.coverType === 0;
-    }
-
-    /**
-     * The host's cover list for a track, as the object it hands back.
-     *
-     * The object is kept rather than flattened, because a cover is taken off a
-     * track through it: `loadCoverListAsync` answers with a `CoverList`, whose
-     * `removeAsync` drops an artwork record, and a copy of it would drop
-     * nothing (0.9.0-rc20).
-     */
-    async function coverListAsync(track) {
-        if (!track || typeof track.loadCoverListAsync !== 'function') return null;
-
-        try {
-            return await track.loadCoverListAsync();
-        } catch (e) {
-            return null;
-        }
-    }
-
-    /**
-     * The covers a list holds, in whatever shape the host hands it back.
-     *
-     * `loadCoverListAsync` answers with a `CoverList`, not an array: read as
-     * one it has a length and indexes, and nothing else. An array-only read saw
-     * no covers at all, so a track whose front cover was already there was
-     * written to again, and a press reported whichever cover the list happened
-     * to put first — which is how a JPEG could be written and still be called
-     * a PNG (0.9.0-rc20).
-     */
-    function listCovers(list) {
-        if (!list) return [];
-        if (Array.isArray(list)) return list.slice();
-
-        function read() {
-            var covers = [];
-            var length = 0;
-
-            try {
-                length = Number(list.length) || 0;
-            } catch (e) {
-                length = 0;
-            }
-
-            for (var i = 0; i < length; i++) {
-                var cover = null;
-
-                try {
-                    cover = (typeof list.getValue === 'function') ? list.getValue(i) : list[i];
-                } catch (e) {
-                    cover = null;
-                }
-
-                if (cover) covers.push(cover);
-            }
-
-            return covers;
-        }
-
-        // The host reads a list under its own lock; a list that will not lock
-        // is still read, because a cover list is never worth a failure.
-        if (typeof list.locked === 'function') {
-            var held = null;
-
-            try {
-                list.locked(function () { held = read(); });
-            } catch (e) {
-                held = null;
-            }
-
-            if (held) return held;
-        }
-
-        try {
-            return read();
-        } catch (e) {
-            return [];
-        }
-    }
-
-    async function coversOfAsync(track) {
-        return listCovers(await coverListAsync(track));
-    }
-
-    /** What tells one cover on a track from another, when the host says. */
-    function coverKey(cover) {
-        if (!cover) return '';
-
-        try {
-            if (cover.persistentID) return 'p' + cover.persistentID;
-            if (cover.pictureDataHash) return 'h' + cover.pictureDataHash;
-            if (typeof cover.id === 'number' && cover.id > 0) return 'i' + cover.id;
-        } catch (e) {
-            return '';
-        }
-
-        return '';
-    }
-
-    /**
-     * The cover this press added, out of the covers a list holds now: a front
-     * cover that was not there before the add, else the host's own handle for
-     * the new picture, else the first front cover.
-     *
-     * Measuring the first one measured whatever the track held — so a press
-     * that had just written a JPEG could go on reporting the PNG beside it.
-     */
-    function addedFrom(before, after, added) {
-        var had = before || [];
-        var known = {};
-
-        had.forEach(function (cover) {
-            var key = coverKey(cover);
-            if (key) known[key] = true;
-        });
-
-        var fresh = (after || []).filter(function (cover) {
-            if (!isFrontCover(cover)) return false;
-            if (had.indexOf(cover) !== -1) return false;
-
-            var key = coverKey(cover);
-
-            return !key || !known[key];
-        });
-
-        return fresh[0] || added || (after || []).filter(isFrontCover)[0] || null;
-    }
-
-    /**
-     * Whether a cover's picture is in the track's tag, rather than a file the
-     * tag only points at. A cover that is still a file says so by its storage
-     * or by the path it names (0.9.0-rc23).
-     */
-    function pictureInTag(cover) {
-        if (!cover) return false;
-
-        var path = '';
-
-        try {
-            path = String(cover.picturePath || '');
-        } catch (e) {
-            path = '';
-        }
-
-        return cover.coverStorage === 0 && !path;
-    }
-
-    /**
-     * Whether two covers are the same artwork: the object itself, or the key
-     * the host names it by when the list hands back another object for it.
-     */
-    function sameCover(a, b) {
-        if (!a || !b) return false;
-        if (a === b) return true;
-
-        var keyA = coverKey(a);
-        var keyB = coverKey(b);
-
-        return !!keyA && !!keyB && keyA === keyB;
-    }
-
-    /**
-     * The cover this press added, and every front cover the track holds now.
-     *
-     * The count is what tells a report that measured the wrong picture from
-     * one whose host really stored another format: two front covers mean the
-     * old picture never went (0.9.0-rc22).
-     */
-    async function addedCoverInfoAsync(track, before, added) {
-        var after = await coversOfAsync(track);
-
-        return {
-            cover: addedFrom(before, after, added),
-            frontCovers: after.filter(isFrontCover)
-        };
-    }
-
-    /** The cover this press added, as the track's list holds it now. */
-    async function addedCoverAsync(track, before, added) {
-        return (await addedCoverInfoAsync(track, before, added)).cover;
-    }
-
-    /**
-     * Takes the front covers a track already had off it, once the new one is
-     * on.
-     *
-     * The replace tick means replace, not add a second: leaving the old picture
-     * in place left the track with two front covers, the old one still in the
-     * tag and still the first the list reports (0.9.0-rc20). The new picture is
-     * added first, so a track always has a cover even when the old one will not
-     * go.
-     */
-    async function removeFrontCoversAsync(list, covers) {
-        var removed = 0;
-
-        for (var i = 0; i < (covers || []).length; i++) {
-            if (!isFrontCover(covers[i])) continue;
-
-            try {
-                var answer;
-
-                if (list && typeof list.removeAsync === 'function') {
-                    answer = await list.removeAsync(covers[i]);
-                } else if (list && typeof list.remove === 'function') {
-                    answer = list.remove(covers[i]);
-                } else {
-                    continue;
-                }
-
-                // `0` is the list saying it did not hold that cover.
-                if (answer !== 0) removed++;
-            } catch (e) {
-                // A cover that will not go stays: the new picture is already
-                // on, and the report says what the host stored.
-            }
-        }
-
-        return removed;
-    }
-
-    /** The picture type a file name names, or '' when it names none. */
-    function typeOfPath(path) {
-        var match = IMAGE_EXT.exec(String(path || '').split('?')[0]);
-
-        if (!match) return '';
-
-        var name = match[0].slice(1).toLowerCase();
-
-        if (name === 'jpg') name = 'jpeg';
-        if (name === 'tif') name = 'tiff';
-
-        return 'image/' + name;
-    }
-
     /**
      * One size, into the album folder and nowhere else.
      *
@@ -1621,7 +1178,7 @@
                 lastError = e;
 
                 // A thumbnail can 404 while the image exists, so that is a
-                // step, not a failure. Everything else is reported as it is.
+                // step, not an error. Everything else is reported as it is.
                 var code = e && e.mbzCode;
 
                 if (code !== 'no-art' && code !== 'http') break;
@@ -1636,32 +1193,29 @@
 
     /**
      * The artwork's one write path, beside `applySelectionAsync` rather than
-     * inside it. One download per size, however many tracks are written; then
-     * per track, per size, with each failure reported instead of ending the
-     * run.
+     * inside it: one file per size in the album folder, with each failure
+     * reported instead of ending the run.
      *
-     * @param {{tracks: Array, folder?: string, replace?: boolean,
-     *   overwrite?: boolean, index: object, preloaded?: Object}} plan  the
-     *        loaded release's archive index, any size the window already
-     *        downloaded for its preview, and whether a file already in the
-     *        folder is replaced rather than kept under another name
+     * No track is touched and nothing is committed. 0.9.0 writes no tag at all
+     * — MediaMonkey stores its own PNG whatever picture it is handed — so a
+     * size that still asks for one is refused here rather than quietly turned
+     * into a file the reader did not ask for.
+     *
+     * @param {{folder?: string, overwrite?: boolean, index: object}} plan  the
+     *        loaded release's archive index, the folder the tab chose, and
+     *        whether a file already in it is replaced rather than kept under
+     *        another name
      * @param {Array<{size: string, where: string, name: string}>} choices
      *        the sizes this press writes, as the tab shows them
-     * @returns {Promise<{tracks: number, choices: Array, tempFiles: Array}>}
+     * @returns {Promise<{choices: Array}>}
      */
     async function applyCoverAsync(plan, choices) {
-        var tracks = (plan && plan.tracks) || [];
         var index = plan && plan.index;
-        var replace = !!(plan && plan.replace);
         // The tab's overwrite tick: the file of that name goes before the image,
         // instead of this one being written beside it.
         var overwrite = !!(plan && plan.overwrite);
         var folder = (plan && plan.folder) || '';
         var results = [];
-        var tempFiles = [];
-        // The preview is not a second download: a size the window fetched for
-        // it is the file this write uses.
-        var downloads = (plan && plan.preloaded) || {};
         var usedNames = {};
         // What this press has written so far, and how big each picture is, so a
         // later size can be told apart from the one already on disk.
@@ -1671,34 +1225,29 @@
         for (var c = 0; c < wanted; c++) {
             var choice = choices[c] || {};
             var sizeKey = choice.size;
-            // `both` writes the same downloaded bytes twice: into the tag on
-            // every track and into one file in the album folder.
-            var where = (choice.where === 'folder' || choice.where === 'both')
-                ? choice.where
-                : 'tag';
-            var wantsTag = where !== 'folder';
-            var wantsFile = where !== 'tag';
             var result = {
                 size: sizeKey,
-                where: where,
-                overwrite: wantsFile && overwrite,
+                where: 'folder',
+                overwrite: overwrite,
                 name: '',
                 file: '',
                 replaced: false,
-                stored: null,
-                replacedCovers: 0,
                 written: 0,
-                kept: 0,
-                skipped: 0,
-                skippedFormat: 0,
-                failed: [],
                 refused: '',
                 wroteSize: sizeKey
             };
 
             results.push(result);
 
-            if (wantsFile && !folder) {
+            // Only the folder is offered in 0.9.0. A window left open across
+            // the change can still hand over a tag row, and a tag row is not a
+            // file in the album folder: it is refused, by name.
+            if (choice.where === 'tag' || choice.where === 'both') {
+                result.refused = 'no-tag-write';
+                continue;
+            }
+
+            if (!folder) {
                 result.refused = 'no-folder';
                 continue;
             }
@@ -1726,195 +1275,28 @@
             }
 
             try {
-                var saved = null;
+                var saved = await saveFileAsync(index, sizeKey, choice.name, folder, overwrite, usedNames);
 
-                // The folder half first: a file, and nothing else.
-                if (wantsFile) {
-                    saved = await saveFileAsync(index, sizeKey, choice.name, folder, overwrite, usedNames);
-
-                    if (saved.refused) {
-                        result.refused = saved.refused;
-                        result.name = saved.name || '';
-                        continue;
-                    }
-
-                    result.name = saved.name;
-                    result.file = saved.file;
-                    result.replaced = saved.replaced;
-                    result.wroteSize = saved.size;
-
-                    // A size for the folder only is a file and nothing else: no
-                    // track's cover list is touched and nothing is committed, so
-                    // its tags are left exactly as they were.
-                    if (!wantsTag) {
-                        result.written = 1;
-                        rememberPicture(pictures, picture, sizeKey, result.name);
-                        continue;
-                    }
+                if (saved.refused) {
+                    result.refused = saved.refused;
+                    result.name = saved.name || '';
+                    continue;
                 }
 
-                // The tag half: one download for the whole selection, the
-                // window's preview file when it already fetched that size, and
-                // the file the folder half just wrote when the size has one.
-                var coverFile = saved ? saved.file : '';
-                var coverUrl = saved ? (saved.url || '') : '';
+                result.name = saved.name;
+                result.file = saved.file;
+                result.replaced = saved.replaced;
+                result.wroteSize = saved.size;
+                result.written = 1;
 
-                if (!coverFile) {
-                    var downloaded = downloads[sizeKey];
-
-                    if (!downloaded) {
-                        downloaded = await downloadSizeAsync(index, sizeKey);
-                        downloads[sizeKey] = downloaded;
-                        tempFiles.push(downloaded.file);
-                    }
-
-                    coverFile = downloaded.file;
-                    coverUrl = downloaded.url || '';
-                    result.wroteSize = downloaded.size;
-                }
-
-                result.file = coverFile;
-
-                // What the host was given, and — once — what it stored: the
-                // report says the two beside each other instead of assuming a
-                // tag copy is the file that was downloaded. The format is the
-                // image's own, read from its first bytes, because the name a
-                // file was written under proves nothing (0.9.0-rc24).
-                var givenBytes = await fileBytesAsync(coverFile);
-                var givenType = (await probedTypeAsync(coverUrl)) || typeOfPath(coverFile);
-                var measured = false;
-
-                for (var step = 0; step < tracks.length; step++) {
-                    var track = tracks[step];
-                    var path = (track && track.path) || '';
-
-                    try {
-                        var list = await coverListAsync(track);
-                        var present = listCovers(list);
-
-                        if (!replace && present.some(isFrontCover)) {
-                            result.kept++;
-                            continue;
-                        }
-
-                        // A format that cannot hold an image keeps the folder
-                        // half of a `both` size: the bytes are a file either way.
-                        if (!canStoreImages(path)) {
-                            result.skippedFormat++;
-
-                            if (!wantsFile) {
-                                result.skipped++;
-                                continue;
-                            }
-
-                            result.written++;
-                            continue;
-                        }
-
-                        if (typeof track.addCoverAsync !== 'function') {
-                            throw makeError(_('This track cannot take a cover.'), 'no-cover');
-                        }
-
-                        var beforeBytes = measured ? 0 : await fileBytesAsync(path);
-                        var cover = await track.addCoverAsync(coverFile);
-                        // What the add alone answered, before any commit: it is
-                        // what tells a host that re-encodes when it adds the
-                        // picture from one that does it at the commit
-                        // (0.9.0-rc24).
-                        var added = await coverAddedFactsAsync(cover);
-                        var movedIntoTag = false;
-
-                        // The tick replaces: the front cover that was there goes
-                        // once the new one is on, so the tag holds one picture
-                        // and the report is about that picture. The list read
-                        // before the add is not the list that holds the new
-                        // cover, and a cover taken off through it answered `0`
-                        // and stayed, so the track's list is read again here
-                        // (0.9.0-rc22).
-                        if (replace) {
-                            var nowList = await coverListAsync(track);
-                            var now = listCovers(nowList);
-                            var mine = addedFrom(present, now, cover);
-
-                            if (mine) {
-                                var extras = now.filter(function (held) {
-                                    return isFrontCover(held) && !sameCover(held, mine);
-                                });
-
-                                if (extras.length) {
-                                    var gone = await removeFrontCoversAsync(nowList, extras);
-
-                                    if (gone) result.replacedCovers++;
-                                }
-                            }
-                        }
-
-                        if (typeof track.commitAsync === 'function') await track.commitAsync();
-
-                        // The commit is what MediaMonkey's own artwork add asks
-                        // for: the track's properties are saved, and the picture
-                        // goes into the tag when the user's artwork setting says
-                        // so. The explicit move into the tag is a different call,
-                        // and on this host it answered a 55.8 kB JPEG with its
-                        // own 293.0 kB PNG while the same JPEG added through
-                        // MediaMonkey's own Artwork tab stayed a JPEG
-                        // (0.9.0-rc23). So the commit comes first, and the move
-                        // is only taken when the commit left the picture a file
-                        // the tag points at.
-                        var placed = await addedCoverInfoAsync(track, present, cover);
-
-                        if (!pictureInTag(placed.cover) && cover && typeof cover.move2TagAsync === 'function') {
-                            await cover.move2TagAsync();
-                            movedIntoTag = true;
-
-                            if (typeof track.commitAsync === 'function') await track.commitAsync();
-                        }
-
-                        if (!measured) {
-                            measured = true;
-
-                            var info = await addedCoverInfoAsync(track, present, cover);
-                            var facts = await coverFactsAsync(info.cover);
-                            var afterBytes = await fileBytesAsync(path);
-
-                            result.stored = {
-                                givenBytes: givenBytes,
-                                givenType: givenType,
-                                addedType: added.type,
-                                addedBytes: added.bytes,
-                                addedStorage: added.storage,
-                                tagBytes: facts.bytes,
-                                tagType: facts.type,
-                                frontCovers: info.frontCovers.length,
-                                movedIntoTag: movedIntoTag,
-                                grown: (beforeBytes && afterBytes > beforeBytes) ? afterBytes - beforeBytes : 0
-                            };
-                        }
-
-                        result.written++;
-                    } catch (e) {
-                        result.failed.push({
-                            path: path,
-                            message: String(e && e.message ? e.message : e)
-                        });
-                    }
-                }
-
-                // Only a size that really wrote something can be repeated: a
-                // press whose tracks all kept their own cover wrote nothing to
-                // hand a later size.
-                if (result.written) rememberPicture(pictures, picture, sizeKey, result.name);
+                rememberPicture(pictures, picture, sizeKey, result.name);
             } catch (e) {
                 result.refused = (e && e.mbzCode) ? e.mbzCode : 'download';
                 result.message = String(e && e.message ? e.message : e);
             }
         }
 
-        return {
-            tracks: tracks.length,
-            choices: results,
-            tempFiles: tempFiles
-        };
+        return { choices: results };
     }
 
     window.mbzArt = {
@@ -1931,18 +1313,12 @@
         frontImage: frontImage,
         chooseImage: chooseImage,
         imageDimensions: imageDimensions,
-        imageFormat: imageFormat,
         typedTempPath: typedTempPath,
-        typeOfPath: typeOfPath,
-        listCovers: listCovers,
-        bytesOf: bytesOf,
-        sizeLadder: sizeLadder,
         fileNameFor: fileNameFor,
         proposeFolder: proposeFolder,
         fetchIndexAsync: fetchIndexAsync,
         fetchGroupIndexAsync: fetchGroupIndexAsync,
         downloadAsync: downloadAsync,
-        downloadSizeAsync: downloadSizeAsync,
         applyCoverAsync: applyCoverAsync
     };
 })();

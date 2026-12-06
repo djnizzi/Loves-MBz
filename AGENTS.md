@@ -71,18 +71,26 @@ each its own button.
 
 The contract:
 
-1. **One writer.** `mbzArt.applyCoverAsync` is the only code that adds, moves
-   or commits a cover. Nothing else calls `addCoverAsync`, `move2TagAsync` or
-   `applyCovers2AlbumAsync`, and nothing calls `saveToFileFolder` at all: a size
-   sent to the folder is a download into that folder, not a cover on a track.
+1. **One writer, and it writes files.** `mbzArt.applyCoverAsync` is the only
+   code that writes artwork, and it writes one thing: a file downloaded into the
+   album folder. 0.9.0 writes no tag. Nothing calls `addCoverAsync`,
+   `move2TagAsync`, `commitAsync` or `applyCovers2AlbumAsync`, and nothing calls
+   `saveToFileFolder` at all: a size is a download into the album folder, not a
+   cover on a track. MediaMonkey stores its own PNG in a tag whatever picture it
+   is handed — the add itself answered a 402.0 kB `image/png` for a 76.9 kB
+   JPEG (0.9.0-rc24) — and no artwork setting or documented call sets the stored
+   picture's format, so a tag copy would be a re-encoded image several times the
+   size of the file. Writing artwork into tags is on the roadmap for a later
+   release; until then a destination stored as `tag` or `both` reads as off and
+   a choice that still names one is refused (`no-tag-write`).
 2. **Its own button.** **Save cover art** calls it. **Apply** never writes
    artwork, and `saveCoverArt` never calls `applySelectionAsync`; neither runs
    the other's work or reports the other's failure.
 3. **No tags, no library rows.** `mbzArt.js` writes no native field, no
    `ExtendedTags`, no `Albums` or `Artists` row, and never calls
-   `setAlbumGuidAsync` or `setArtistGuidAsync`. Covers are written per selected
-   track — the album-wide cover API is never called — so a selection outside the
-   library gets its art in its own file and nowhere else.
+   `setAlbumGuidAsync` or `setArtistGuidAsync`. Nothing is written per track at
+   all — the folder is the destination — so a selection outside the library
+   gets its art beside its files and nowhere else.
 
    A size sent to the folder only saves a file and embeds nothing: no track's
    cover list is touched and no track is committed. The image is downloaded
@@ -102,54 +110,33 @@ The contract:
    release has no approved image, and the tab names the release the image came
    from. The group ID is the loaded release's, with the album's native
    release-group ID behind it.
-6. **Nothing is replaced by default.** A track with a front cover is kept unless
-   the tab's replace tick is set, and that tick is never stored. A file of that
-   name in the album folder is kept too — the new one is written beside it as
-   `cover_2.jpg`, numbered by the add-on itself and named that way in the report
-   — unless the tab's overwrite tick is set, which deletes that file before the
-   download and refuses the size when the file will not go. With the replace
-   tick set the front cover that is there is taken off the track through the
-   list's own `removeAsync`, once the new picture is on: replacing leaves one
-   cover, it does not join two. A size the archive
+6. **Nothing is replaced by default.** A file of that name in the album folder is
+   kept — the new one is written beside it as `cover_2.jpg`, numbered by the
+   add-on itself and named that way in the report — unless the tab's overwrite
+   tick is set, which deletes that file before the download and refuses the size
+   when the file will not go. That tick is never stored. A size the archive
    answers with a picture no bigger than one this press already wrote is that
    picture: nothing is downloaded for it again and nothing is written, and the
    report names the size and the file that hold it.
-7. **The bytes are never kept.** A size for the tag is downloaded into
-   `getTempFilePathAsync` and deleted on the window's next open; the preview's
-   file is the file the write uses. A folder size is downloaded into the album
-   folder, which is the file it was asked for.    Every download is bounded
-   (`boundedAsync`), so a transfer that stops answering is a sentence in the
-   status line rather than a ring that turns for ever. What a size really is,
-   is read from the image's own header (`imageDimensions`, over a ranged
+7. **The bytes are never kept.** A size is downloaded into the album folder,
+   which is the file it was asked for; the preview is its own download into
+   `getTempFilePathAsync`, deleted on the window's next open. Every download is
+   bounded (`boundedAsync`), so a transfer that stops answering is a sentence in
+   the status line rather than a ring that turns for ever. What a size really
+   is, is read from the image's own header (`imageDimensions`, over a ranged
    request), because the archive lists a `1200` thumbnail for a 500 px image
    and answers that URL with the 500 px bytes; a probe that cannot say (`null`)
-   leaves the size to be written as it always was. **The tag's copy is the
-   host's picture, not the file's.** MediaMonkey writes its own store into the
-   tag, so a press measures what the host says it stored (`getSizeInfoAsync`,
-   `pictureType`) against the file the size downloaded (`getFileSizeAsync`) and
-   the track's growth, and says all three in the status line; never report a
-   tag copy as the file it was given when the host was the one that wrote it.
-   The file handed over is named for the image it holds (`typedTempPath`):
-   MediaMonkey reads the picture's type from that name, and a temp name that
-   said nothing came back as a PNG (rc18). A track's covers are the host's list,
-   not an array: it is read through the `CoverList`'s own length and indexes
-   (`listCovers`), and the picture a press measures is the cover it added
-   (`addedCoverAsync`), never the first front cover the list happens to report
-   (rc20). **The replace tick reads the list again after the add.** The list
-   read before it is stale, and a cover taken off through it answered `0` and
-   stayed: the tag kept two front covers, and the report went on measuring the
-   picture that was there. The report carries the number of front covers the
-   tag holds and, when there is more than one, says the old cover could not be
-   taken off instead of naming a format. MediaMonkey's own Artwork tab keeps a
-   JPEG at its own size, so a stored format is never reported as a conversion
-   the add-on cannot fix (rc22). **The commit puts the picture in the tag.**
-   MediaMonkey's own Artwork tab adds a picture and saves the track; it never
-   calls `move2TagAsync`, and a JPEG added there stays a JPEG at its own size.
-   This add-on moved the picture in first, and on this host that move answered
-   a 55.8 kB JPEG with its own 293.0 kB PNG. So the press commits first and
-   only moves the picture in when the commit left it a file the tag points at
-   (`pictureInTag`), with a second commit to write it; the report says which of
-   the two put it there (rc23).
+   leaves the size to be written as it always was. **No tag is written.** A
+   picture MediaMonkey stores is the host's own PNG whatever file it is handed
+   — the add itself answered a 402.0 kB `image/png` for a 76.9 kB JPEG
+   (0.9.0-rc24) — and no artwork setting or documented call sets the stored
+   picture's format, so 0.9.0 saves the image beside the files and leaves the
+   tags alone. Do not add a measurement of a tag copy back in as if it were a
+   fix: it is not, it is the bug. Writing artwork into tags is on the roadmap
+   for a later release, and until then a choice that still names one is refused
+   (`no-tag-write`). The temp file the preview is downloaded into is named for
+   the image it holds (`typedTempPath`), so the page's `img` is handed a file
+   that says what it is.
    The close only lists what
    is left — see the next rule.
 8. **The close calls no host object.** `window.closeWindow`, `deleteFileAsync`

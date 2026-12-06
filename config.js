@@ -37,7 +37,13 @@
     var RELEASE_LINK_SETTING_KEY = 'lovesMBzReleaseLinkButton';
     var COVER_SETTING_KEY = 'lovesMBzCoverArt';
     var COVER_SETTING_VERSION = 1;
-    var COVER_WHERE = ['off', 'tag', 'folder', 'both'];
+    /*
+     * The folder is the only place a cover is written in 0.9.0. MediaMonkey
+     * stores its own PNG in a tag whatever picture it is handed, and no artwork
+     * setting or documented call changes that, so a tag size is not offered
+     * and a stored `tag` or `both` reads as off.
+     */
+    var COVER_WHERE = ['off', 'folder'];
 
     /* A file name, not a path: no separator, no drive letter, no `..`. */
     var COVER_NAME_PROBLEM = /[\\/:*?"<>|]|\.\./;
@@ -246,10 +252,10 @@
 
     /**
      * The same rule as `mbzArt.normalizeSetting`, with the defaults taken from
-     * the generated table instead of the engine's tables: a missing setting, a
-     * setting from another version, an unknown destination and a name that is
-     * not a file name each fall back one value at a time. A stored map is the
-     * user's answer, so a size it leaves out is off.
+     * the generated table instead of the engine's tables: a missing setting and
+     * a setting from another version fall back to the defaults; an unknown
+     * destination and a name that is not a file name each fall back one value at
+     * a time. A stored map is the user's answer, so a size it leaves out is off.
      */
     function normalizeCovers(stored, table) {
         var value = stored;
@@ -271,7 +277,7 @@
             }
 
             sizes[size.key] = {
-                where: COVER_WHERE.indexOf(entry.where) === -1 ? size.defaultWhere : entry.where,
+                where: COVER_WHERE.indexOf(entry.where) === -1 ? 'off' : entry.where,
                 name: cleanCoverName(entry.name) || size.defaultName
             };
         });
@@ -302,13 +308,11 @@
         return true;
     }
 
-    /** Off / into the tag / into the folder, as the engine words them. */
+    /** Off / into the album folder, as the engine words them. */
     function coverOptions() {
         return [
             { value: 'off', text: phrase('Off') },
-            { value: 'tag', text: phrase('Into the tag') },
-            { value: 'folder', text: phrase('Into the album folder') },
-            { value: 'both', text: phrase('Into the tag and the album folder') }
+            { value: 'folder', text: phrase('Into the album folder') }
         ];
     }
 
@@ -819,9 +823,9 @@
             (this.covers || []).forEach(function (row) {
                 var where = dropdownValue(row.where);
 
-                // A `both` size writes a file too, so it takes a name and can
+                // Only a size that writes a file takes a name, so only it can
                 // clash with another size's file.
-                if (where !== 'folder' && where !== 'both') return;
+                if (where !== 'folder') return;
 
                 var name = cleanCoverName(editValue(row.name)) || row.defaultName;
                 var key = name.toLowerCase();

@@ -46,17 +46,26 @@ button in MediaMonkey's toolbar. It works on one album at a time.
   what the library already has and offers each size your configuration leaves
   on, with its own **Save cover art** button. Each tab is one box with a title,
   not a card inside a card.
-- **Cover art goes where you say.** The configuration page decides, per size —
-  250, 500, 1200 px or the original — whether it is off, written into every
-  file's tag, or saved beside the files under a name of its own. The tab reads
-  the Cover Art Archive for the loaded release — and, when that release has no
-  cover of its own, for its release group, naming the release the image came
-  from — proposes the folder most of the selection sits in (and offers the
-  others), and writes nothing until **Save
-  cover art**: already-present covers are kept unless you tick **Replace**, and
-  tick that is never remembered. A format that cannot hold an image is reported
-  as skipped, never quietly written elsewhere. Tags and artwork stay two
+- **Cover art is saved beside the files.** The configuration page decides, per
+  size — 250, 500, 1200 px or the original — whether it is off or saved in the
+  album folder under a name of its own; 500 px as `cover-500` is the default.
+  The tab reads the Cover Art Archive for the loaded release — and, when that
+  release has no cover of its own, for its release group, naming the release
+  the image came from — proposes the folder most of the selection sits in (and
+  offers the others), and writes nothing until **Save cover art**. A file of
+  that name already there is kept and the new image is written beside it as
+  `cover_2.jpg`, unless you tick **Replace a file of that name already in the
+  album folder**; that tick is never remembered. Tags and artwork stay two
   buttons with two reports, so a failed cover cannot undo an Apply.
+- **Cover art is not written into tags in 0.9.0.** MediaMonkey re-encodes every
+  picture it stores: a 500 px JPEG of 77 kB went in through its own cover API
+  and the same call answered a 402 kB PNG before anything was committed, and
+  neither its settings nor its scripting API offers a way to keep the image as
+  given. Rather than put a PNG several times the size of the cover in every
+  file, this release saves the image in the album folder and leaves the tags
+  alone. Writing artwork into tags is planned for a later release, once there
+  is a way to make MediaMonkey keep the picture it is given — see
+  [ROADMAP.md](ROADMAP.md).
 - **The same set from the add-on's own settings.** **Tools → Addons → Loves
   MBz → Configure** opens the field list on a page of its own, saved with OK.
   It is the only place the field set is saved: the window's **Fields to

@@ -3,12 +3,18 @@
 /*
  * Regression guard for the artwork path (0.9.0).
  *
- * Artwork is the add-on's second write path: `mbzArt.applyCoverAsync` writes
- * cover lists through MediaMonkey's own cover API, and nothing else may write
- * them. Tags and native fields stay with `mbzApply.applySelectionAsync`, so
- * this test also pins the split: no cover call on the tag path, no tag write on
- * the artwork path, and never an album or artist row from either side of the
- * artwork.
+ * Artwork is the add-on's second write path, and in 0.9.0 it writes one thing:
+ * a file in the album folder. MediaMonkey stores its own PNG in a tag whatever
+ * picture it is handed — a 500 px JPEG of 76.9 kB went in through
+ * `addCoverAsync` and the add itself answered 402.0 kB of `image/png`
+ * (0.9.0-rc24) — and no artwork setting or documented call sets the stored
+ * picture's format. So the guard pins both halves of that decision: the engine
+ * downloads into the album folder, and neither it nor the window adds, moves or
+ * commits a cover.
+ *
+ * Tags and native fields stay with `mbzApply.applySelectionAsync`, so this test
+ * also pins the split: no cover call on the tag path, no tag write on the
+ * artwork path, and never an album or artist row from the artwork.
  *
  * Run: node tests/cover-path.test.js
  */
@@ -16,7 +22,6 @@
 const assert = require('assert');
 const fs = require('fs');
 const path = require('path');
-const vm = require('vm');
 
 const root = path.resolve(__dirname, '..');
 const read = (file) => fs.readFileSync(path.join(root, file), 'utf8');
@@ -37,6 +42,10 @@ const art = global.window.mbzArt;
 const mbzFetch = global.window.mbzFetch;
 const artCode = stripComments(read('mbzArt.js'));
 const applyCode = stripComments(read('mbzApply.js'));
+const dialogCode = stripComments(read(path.join('dialogs', 'dlgMBzTag.js')));
+const dialogHtml = read(path.join('dialogs', 'dlgMBzTag.html'));
+const configSource = read('config.js');
+const configHtml = read('config.html');
 
 /* -------------------------------------------------------------------------- *
  * Source shape
@@ -44,28 +53,47 @@ const applyCode = stripComments(read('mbzApply.js'));
 
 for (const name of ['coverSizes', 'readCoverSetting', 'writeCoverSetting', 'parseIndex',
     'chooseImage', 'proposeFolder', 'fileNameFor', 'applyCoverAsync', 'fetchIndexAsync',
-    'fetchGroupIndexAsync']) {
+    'fetchGroupIndexAsync', 'imageDimensions', 'typedTempPath', 'downloadAsync']) {
     assert.strictEqual(typeof art[name], 'function', name + ' must be exported');
 }
 
-// The split: the tag engine knows nothing about covers, and the artwork engine
-// knows nothing about tags or native fields.
+// The split: the tag engine knows nothing about covers.
 assert.doesNotMatch(applyCode, /coverartarchive|addCoverAsync|loadCoverListAsync|move2TagAsync/,
     'mbzApply must not touch cover art');
 assert.doesNotMatch(artCode, /setExtendedTagsAsync|ExtendedTags/,
     'mbzArt must not write extended tags');
-assert.doesNotMatch(artCode, /commitAsync[\s\S]*?addCoverAsync/,
-    'the artwork path must add a cover before committing the track');
 
-// Library rows belong to mbzMbgid, and a track's own cover list is the only
-// record artwork writes. `applyCovers2AlbumAsync` would put one track's list
-// over the whole album.
-assert.doesNotMatch(artCode, /applyCovers2AlbumAsync|setAlbumGuidAsync|setArtistGuidAsync/,
+/*
+ * 0.9.0 writes no tag. Not one cover call: no add, no move into the tag, no
+ * commit, and no reading of a track's cover list to decide what to do with it.
+ * A tag copy would be MediaMonkey's own PNG at five times the size of the JPEG
+ * it was handed, and every release that shipped one did exactly that.
+ */
+assert.doesNotMatch(artCode, /addCoverAsync/,
+    'the artwork path must not add a cover to a track in this release');
+assert.doesNotMatch(artCode, /move2TagAsync/,
+    'nor move a picture into the tag');
+assert.doesNotMatch(artCode, /commitAsync/,
+    'nor commit a track: a file in the folder writes no tag');
+assert.doesNotMatch(artCode, /loadCoverListAsync|applyCovers2AlbumAsync/,
+    'nor read or replace a track\'s cover list');
+assert.doesNotMatch(dialogCode, /addCoverAsync|move2TagAsync|applyCovers2AlbumAsync/,
+    'the window writes no cover either');
+
+// Library rows belong to mbzMbgid, and artwork writes none of them.
+assert.doesNotMatch(artCode, /setAlbumGuidAsync|setArtistGuidAsync/,
     'artwork must never write a library row');
 assert.doesNotMatch(artCode, /\bAlbums\b|\bArtists\b/,
     'artwork must not name a library table');
 assert.doesNotMatch(artCode, /UPDATE\s+|INSERT\s+INTO/i,
     'artwork must not write SQL');
+
+// A tag destination is refused, not turned into a file the reader did not ask
+// for: a window left open across the change can still hand one over.
+assert.match(artCode, /if \(choice\.where === 'tag' \|\| choice\.where === 'both'\) \{\s*result\.refused = 'no-tag-write';/,
+    'a tag row is refused, not silently written into the folder');
+assert.match(dialogCode, /choice\.refused === 'no-tag-write'[\s\S]{0,300}?not into tags/,
+    'and the window says so in its own words');
 
 // The queue and spacing are shared: the archive is a second host, not a second
 // way of asking.
@@ -73,23 +101,25 @@ assert.strictEqual(typeof mbzFetch.enqueueAsync, 'function', 'the queue must be 
 assert.strictEqual(typeof mbzFetch.awaitSlotAsync, 'function', 'the spacing must be exported');
 assert.match(mbzFetch.userAgent, /LovesMBz/, 'the User-Agent must be exported');
 assert.match(artCode, /fetch\.enqueueAsync\(/, 'the archive request must join the queue');
-assert.match(artCode, /var overwrite = !!\(plan && plan\.overwrite\)/,
-    'and only replaces a file of that name when the tab was told to');
+assert.match(artCode, /fetch\.awaitSlotAsync\(/, 'and take a slot');
 
-// A folder size is a download into the album folder, never a cover on a track:
+// A size is a download into the album folder, never a cover on a track:
 // `saveToFileFolder` needs a `Cover`, a `Cover` belongs to a track's list, and
 // every way of getting one for it wrote the image into that track's tag
 // (0.9.0-rc12, rc14). The add → save → take-it-back-off sequence also stalled
-// the second size of a press, leaving the window on "Writing the cover art..."
-// with the 1200 unwritten (0.9.0-rc15).
+// the second size of a press (0.9.0-rc15).
 assert.doesNotMatch(artCode, /saveToFileFolder/,
-    'a folder size never borrows the host cover API');
+    'a size never borrows the host cover API');
 assert.doesNotMatch(artCode, /dropCoverAsync|cover-stuck/,
     'and no cover is added only to be taken back off');
+assert.doesNotMatch(artCode, /canFileStoreImages/,
+    'a file in the folder is not a track\'s format question');
 assert.match(artCode, /async function saveFileAsync[\s\S]{0,2400}?downloadIntoAsync\(url, place\.path, sizeKey\)/,
     'the image is downloaded straight into the file the size names');
-assert.match(artCode, /if \(!wantsTag\) \{\s*result\.written = 1;\s*rememberPicture\(pictures, picture, sizeKey, result\.name\);\s*continue;/,
-    'a folder-only size touches no track and commits nothing');
+assert.match(artCode, /result\.written = 1;\s*\n\s*rememberPicture\(pictures, picture, sizeKey, result\.name\);/,
+    'a size writes one file and touches no track');
+assert.match(dialogCode, /var plan = \{\s*index: cover\.index,\s*folder: coverFolderValue\(\),\s*overwrite: cover\.overwrite\s*\};/,
+    'the window hands the engine an index, a folder and the overwrite answer');
 
 // `checkExistence` false did not replace either: the host still wrote
 // `folder_2.jpg` beside `folder.jpg` (0.9.0-rc13). The file of that name goes
@@ -111,7 +141,6 @@ assert.match(artCode, /function boundedAsync\(work, ms, message\)/,
     'the host download is bounded');
 assert.match(artCode, /boundedAsync\(utils\.web\.getURLContentAsync\(url, \{/,
     'a stalled image is a sentence in the status line, not a spinner');
-assert.match(artCode, /fetch\.awaitSlotAsync\(/, 'the archive request must take a slot');
 
 // Two sizes of one press can be one picture: the archive lists a `1200` for an
 // image that is 500 px wide and answers that URL with the 500 px bytes, and an
@@ -124,12 +153,13 @@ assert.match(artCode, /setRequestHeader\('Range', 'bytes=0-'/,
 assert.match(artCode, /var repeat = picture \? repeatedSize\(picture, pictures\) : null/,
     'a size is compared with the pictures this press already saved');
 assert.match(artCode, /result\.refused = 'same-art'/, 'and the repeat is refused, not written');
-assert.match(artCode, /function rememberPicture\(pictures, picture, sizeKey, name\)/,
-    'each half records the picture it wrote');
-assert.match(artCode, /if \(!wantsTag\) \{\s*result\.written = 1;\s*rememberPicture\(pictures, picture, sizeKey, result\.name\);/,
-    'the folder-only half included, which never reaches the end of the tag half');
-assert.match(artCode, /if \(result\.written\) rememberPicture\(pictures, picture, sizeKey, result\.name\);/,
-    'and only a size that really wrote something can be repeated');
+
+// The window's preview is downloaded into a temp file named for the image it
+// holds, because `getTempFilePathAsync` names a temp file and not an image.
+assert.match(artCode, /function typedTempPath\(temp, url\)/,
+    'a temp file is named for the image its URL serves');
+assert.match(artCode, /return downloadIntoAsync\(url, typedTempPath\(file, url\), sizeKey\);/,
+    'and the preview downloads into that name');
 
 /* -------------------------------------------------------------------------- *
  * The setting
@@ -152,7 +182,7 @@ const defaults = art.readCoverSetting();
 
 assert.deepStrictEqual(Object.keys(defaults.sizes), ['250', '500', '1200', 'original'],
     'every size the archive answers for has an entry');
-assert.strictEqual(defaults.sizes['500'].where, 'tag', '500 into the tag by default');
+assert.strictEqual(defaults.sizes['500'].where, 'folder', '500 into the album folder by default');
 assert.strictEqual(defaults.sizes['500'].name, 'cover-500');
 assert.strictEqual(defaults.sizes['250'].where, 'off', 'the other sizes are off by default');
 
@@ -160,13 +190,22 @@ const names = art.coverSizes().map((size) => size.name);
 assert.deepStrictEqual(names, ['cover-250', 'cover-500', 'cover-1200', 'cover-original'],
     'the default names are distinct, so turning a second size on cannot share a file');
 
-assert.deepStrictEqual(art.normalizeSetting({ version: 99, sizes: {} }).sizes['500'].where, 'tag',
+assert.deepStrictEqual(art.normalizeSetting({ version: 99, sizes: {} }).sizes['500'].where, 'folder',
     'a setting from another version falls back to the defaults');
 
+// A destination this build does not write is off: `tag` and `both` were rc
+// sizes, and turning one into a folder file would save what nobody asked for.
 assert.strictEqual(art.normalizeSetting({
     version: 1,
     sizes: { '500': { where: 'somewhere', name: 'cover-500' } }
-}).sizes['500'].where, 'tag', 'an unknown destination falls back');
+}).sizes['500'].where, 'off', 'an unknown destination is off');
+
+for (const gone of ['tag', 'both']) {
+    assert.strictEqual(art.normalizeSetting({
+        version: 1,
+        sizes: { '500': { where: gone, name: 'cover-500' } }
+    }).sizes['500'].where, 'off', 'a stored ' + gone + ' size is off, not a file');
+}
 
 assert.strictEqual(art.normalizeSetting({
     version: 1,
@@ -182,13 +221,18 @@ const emptyMap = art.normalizeSetting({ version: 1, sizes: {} });
 assert.deepStrictEqual([emptyMap.sizes['250'].where, emptyMap.sizes['500'].where],
     ['off', 'off'], 'a stored map is the user\'s answer: an empty one means every size off');
 
+assert.deepStrictEqual(art.normalizeSetting({ version: 1, sizes: {
+    '500': { where: 'folder', name: 'cover.jpg' }
+} }).sizes['1200'], { where: 'off', name: 'cover-1200' },
+    'a size the stored map leaves out is off, with its default name');
+
 const roundTrip = art.normalizeSetting({
     version: 1,
     sizes: {
         '250': { where: 'off', name: 'cover-250' },
         '500': { where: 'folder', name: 'cover.jpg' },
         '1200': { where: 'off', name: 'cover-1200' },
-        original: { where: 'tag', name: 'art' }
+        original: { where: 'folder', name: 'art' }
     }
 });
 
@@ -202,9 +246,9 @@ assert.strictEqual(typeof settings.lovesMBzCoverArt, 'string',
 assert.deepStrictEqual(JSON.parse(settings.lovesMBzCoverArt).sizes['500'],
     { where: 'folder', name: 'cover.jpg' }, 'the round trip keeps the destination and the name');
 
-// --------------------------------------------------------------------------
-// The archive index
-// --------------------------------------------------------------------------
+/* -------------------------------------------------------------------------- *
+ * The archive index
+ * -------------------------------------------------------------------------- */
 
 const index = art.parseIndex({
     images: [
@@ -273,19 +317,7 @@ assert.strictEqual(art.imageDimensions(Buffer.from('not an image at all, just so
     'bytes that are no image say nothing');
 assert.strictEqual(art.imageDimensions(null), null, 'and neither does no answer');
 
-// What the host stored is measured against the file it was given, and the host
-// names a size its own way: a number, a string with a unit, or one field of an
-// object (0.9.0-rc18).
-assert.strictEqual(art.bytesOf(273000), 273000, 'a number of bytes is taken as it is');
-assert.strictEqual(art.bytesOf({ size: 47000 }), 47000, 'a size field is read');
-assert.strictEqual(art.bytesOf('47000'), 47000, 'and a bare number in a string');
-assert.strictEqual(art.bytesOf('273.4 kB'), 279962, 'a unit is turned into bytes');
-assert.strictEqual(art.bytesOf('1.5 MB'), 1572864, 'both units the host may use');
-assert.strictEqual(art.bytesOf(null), 0, 'nothing at all is no number');
-assert.strictEqual(art.bytesOf({}), 0);
-
-// A temp name says nothing about the picture in it, and the host writes the
-// tag from the file it is handed (0.9.0-rc19).
+// The preview's temp name says what the picture is, and nothing about a tag.
 assert.strictEqual(art.typedTempPath('C:\\Temp\\mm_778812', 'https://archive.org/front-500.jpg'),
     'C:\\Temp\\mm_778812.jpg', 'a nameless temp file gets the image\'s extension');
 assert.strictEqual(art.typedTempPath('C:\\Temp\\cover.jpg', 'https://archive.org/front-500.jpg'),
@@ -297,14 +329,14 @@ assert.strictEqual(art.typedTempPath('C:\\Temp\\art.png', 'https://archive.org/f
 assert.strictEqual(art.typedTempPath('C:\\Temp\\art', 'https://archive.org/front'),
     'C:\\Temp\\art.jpg', 'a URL with no type is a JPEG, as the archive\'s images are');
 
-assert.deepStrictEqual(art.parseIndex({ images: [{ approved: true, thumbnails: { small: 'a', large: 'b' } }] })
+assert.strictEqual(art.parseIndex({ images: [{ approved: true, thumbnails: { small: 'a', large: 'b' } }] })
     .images[0].thumbnails['250'], 'a', 'the deprecated `small` alias reads as 250');
 assert.strictEqual(art.parseIndex({ images: [{ approved: true, thumbnails: { large: 'b' } }] })
     .images[0].thumbnails['500'], 'b', 'and `large` as 500');
 
-// --------------------------------------------------------------------------
-// The gate
-// --------------------------------------------------------------------------
+/* -------------------------------------------------------------------------- *
+ * The gate
+ * -------------------------------------------------------------------------- */
 
 assert.strictEqual(art.gateFor({ 'cover-art-archive': { artwork: false } }).ask, false,
     'no artwork reported means no request to the archive');
@@ -332,7 +364,6 @@ assert.strictEqual(art.gateFor({ 'cover-art-archive': { artwork: false } }, 'not
 assert.strictEqual(art.gateFor({ 'cover-art-archive': { artwork: true, front: true } }, groupMbid).release, true,
     'a release with art is asked first, group or no group');
 
-// The group's payload names the release the image was taken from.
 assert.strictEqual(art.parseIndex({
     images: [], release: 'https://musicbrainz.org/release/' + sourceMbid
 }).sourceId, sourceMbid, 'a release-group index carries its source release');
@@ -340,9 +371,9 @@ assert.strictEqual(art.parseIndex({ images: [] }).kind, 'release', 'a bare paylo
 assert.strictEqual(art.describeIndex({ kind: 'group', images: [{}], sourceId: sourceMbid }).from, 'group',
     'the tab can tell a borrowed cover from the release\'s own');
 
-// --------------------------------------------------------------------------
-// Names
-// --------------------------------------------------------------------------
+/* -------------------------------------------------------------------------- *
+ * Names
+ * -------------------------------------------------------------------------- */
 
 assert.strictEqual(art.fileNameFor('500', 'cover.jpg', 'https://a/500.jpg'), 'cover.jpg',
     'a typed extension is kept');
@@ -355,16 +386,15 @@ assert.strictEqual(art.fileNameFor('original', 'art', 'https://a/front.png'), 'a
 assert.strictEqual(art.fileNameFor('500', 'a/b.jpg', 'https://a/500.jpg'), 'cover-500.jpg',
     'a name that is a path is not a file name');
 
-// --------------------------------------------------------------------------
-// The folder proposal
-// --------------------------------------------------------------------------
+/* -------------------------------------------------------------------------- *
+ * The folder proposal
+ * -------------------------------------------------------------------------- */
 
 const proposal = art.proposeFolder([
     { path: 'C:\\Music\\Abbey Road\\01.mp3' },
     { path: 'C:\\Music\\Other\\02.mp3' },
     { path: 'C:\\Music\\Abbey Road\\03.mp3' },
-    { path: 'C:\\Music\\Abbey Road\\04.mp3' },
-    { track: 'no path' }
+    { path: 'C:\\Music\\Abbey Road\\04.mp3' }
 ]);
 
 assert.strictEqual(proposal.folder, 'C:\\Music\\Abbey Road', 'the most frequent folder wins');
@@ -380,15 +410,11 @@ const single = art.proposeFolder([{ path: '/music/a/1.mp3' }, { path: '/music/a/
 assert.strictEqual(single.folders.length, 1, 'a single folder offers no choice');
 
 assert.strictEqual(art.proposeFolder([]).folder, '', 'no paths, no proposal');
+assert.strictEqual(art.proposeFolder([{ track: 'no path' }]).total, 0, 'a track with no path is ignored');
 
-// --------------------------------------------------------------------------
-// The configuration page
-// --------------------------------------------------------------------------
-
-const configHtml = read('config.html');
-const configSource = read('config.js');
-const dialogCode = stripComments(read(path.join('dialogs', 'dlgMBzTag.js')));
-const dialogHtml = read(path.join('dialogs', 'dlgMBzTag.html'));
+/* -------------------------------------------------------------------------- *
+ * The configuration page
+ * -------------------------------------------------------------------------- */
 
 function attributeJson(blob) {
     return String(blob || '')
@@ -413,17 +439,13 @@ assert.match(configSource, /writeCovers\(\{ version: COVER_SETTING_VERSION, size
     'the page writes the sizes it drew, exactly as they are on screen');
 
 // A control the Addons panel will not make costs that control its skin, not the
-// page its list: rc2 asked for a Dropdown there and drew nothing but the
-// failure note.
+// page its list.
 assert.match(configSource, /function hostControl/, 'every host control is asked for through one guarded helper');
 assert.doesNotMatch(stripComments(configSource),
     /if \(typeof initializeControl === 'function'\) initializeControl\(/,
     'and never called bare');
 assert.match(configSource, /this\.drawCovers\(doc, coverHost, coverTable\(host\)\)/,
     'the cover group draws in its own container');
-
-// The group explains itself in the window, not on the settings page, and its
-// controls carry the window's look: the panel paints a bare select white.
 assert.doesNotMatch(stripComments(configSource), /mbzConfigNote|Each size is written once per album/,
     'the group carries no helper text');
 assert.match(configSource, /function dressControl/, 'and dresses its own controls');
@@ -431,6 +453,17 @@ assert.match(configSource, /node\.appendChild\(dressControl\(input\)\)/,
     'the name field included');
 assert.doesNotMatch(stripComments(configSource), /applyCoverAsync|addCoverAsync|commitAsync/,
     'the configuration page must not write artwork');
+
+// The destination offers the folder and off, and nothing this release cannot
+// write: a `tag` row would be a promise the add-on cannot keep.
+assert.match(configSource, /var COVER_WHERE = \['off', 'folder'\]/,
+    'the configuration page accepts only a size that goes to the folder');
+assert.match(configSource, /value: 'folder', text: phrase\('Into the album folder'\)/,
+    'and offers it in the destination dropdown');
+assert.doesNotMatch(stripComments(configSource), /Into the tag|value: 'tag'|value: 'both'/,
+    'no tag or both destination is drawn');
+assert.match(configSource, /where !== 'folder'/,
+    'only a folder size takes a file name, so only it can clash');
 
 const configSettings = {};
 
@@ -525,6 +558,7 @@ for (const stored of [
     { version: 99, sizes: {} },
     { version: 1, sizes: {} },
     { version: 1, sizes: { '500': { where: 'folder', name: 'cover.jpg' } } },
+    { version: 1, sizes: { '500': { where: 'tag', name: 'cover.jpg' } } },
     { version: 1, sizes: { '1200': { where: 'elsewhere', name: '../x.jpg' } } }
 ]) {
     if (stored === undefined) delete configSettings.lovesMBzCoverArt;
@@ -617,9 +651,9 @@ configInfo.save();
 assert.strictEqual(configSettings.lovesMBzCoverArt, undefined,
     'a failed cover group saves no cover setting');
 
-// --------------------------------------------------------------------------
-// The window
-// --------------------------------------------------------------------------
+/* -------------------------------------------------------------------------- *
+ * The window
+ * -------------------------------------------------------------------------- */
 
 assert.match(dialogHtml, /data-id="panelCover"/, 'the third tab has its mount point');
 assert.match(dialogHtml, /data-id="panelCover"><\/div>/, 'and is a mount point, not a second copy of the panel');
@@ -646,20 +680,16 @@ assert.match(dialogCode, /art\.fetchIndexAsync\(gate\.release \? releaseId : '',
 assert.match(dialogCode, /function coverSourceText[\s\S]{0,1200}release group/,
     'the tab says the borrowed cover came from the release group');
 assert.match(dialogCode, /mbzCoverSource/, 'the tab has a line for the source release');
-assert.match(dialogCode, /art\.fetchIndexAsync\(/, 'the index is read through the engine');
 assert.match(dialogCode, /art\.coverSizes\(\)/, 'the setting decides which sizes are offered');
 assert.match(dialogCode, /art\.proposeFolder\(/, 'the folder is proposed from the selection');
-assert.match(dialogCode, /art\.applyCoverAsync\(/, 'artwork is written by the engine');
-assert.match(dialogCode, /preloaded: cover\.preloaded/, 'the preview\'s download is the write\'s download');
-assert.match(dialogCode, /where === 'both'\) return _\('Into the tag and the album folder'\)/,
-    'the tab names the both destination');
-assert.match(dialogCode, /choice\.where === 'folder' \|\| choice\.where === 'both'/,
-    'and shows the folder line for it');
+assert.match(dialogCode, /art\.applyCoverAsync\(plan, choices\)\.then\(/, 'artwork is written by the engine');
+assert.match(dialogCode, /function coverDestinationText\(\) \{\s*return _\('Into the album folder'\);/, 
+    'the tab names the one destination this release writes');
 
-// The folder picker is the window's own dropdown too: the host's `Dropdown`
-// came out in the cover tab as a bare white box under the row, and a native
-// select's list belongs to the browser. The chosen path lives on the node,
-// which is what the write reads.
+// The folder picker is the window's own dropdown: the host's `Dropdown` came
+// out in the cover tab as a bare white box under the row, and a native select's
+// list belongs to the browser. The chosen path lives on the node, which is what
+// the write reads.
 assert.doesNotMatch(stripComments(dialogCode), /createElement\('select'\)/,
     'the window draws no native select');
 assert.doesNotMatch(stripComments(dialogCode), /data-control-class', 'Dropdown'/,
@@ -678,53 +708,16 @@ assert.match(dialogCode, /window\.localListen\(box, 'click', function \(\) \{\s*
     'and a click records the tick on the choice');
 
 // The file already in the folder is kept under another name unless the tab is
-// told to replace it.
+// told to replace it. There is no replace-the-cover tick any more: a tag is not
+// written, so a track's cover is not this window's to replace.
 assert.match(dialogCode, /Replace a file of that name already in the album folder/, 'the tab offers the overwrite tick');
 assert.match(dialogCode, /cover\.overwrite = coverChecked\(overwriteBox\)/, 'which is this press\'s answer');
 assert.match(dialogCode, /overwrite: cover\.overwrite/, 'and is handed to the write');
 assert.match(dialogCode, /if \(choice\.replaced && choice\.written\)/,
     'the replaced sentence is only said when a file really went');
-assert.match(dialogCode, /show\(UI\.coverOverwriteRow, toFolder\)/, 'shown only when a size writes a file');
-assert.match(configSource, /var COVER_WHERE = \['off', 'tag', 'folder', 'both'\]/,
-    'the configuration page accepts a size that goes to both places');
-assert.match(configSource, /value: 'both', text: phrase\('Into the tag and the album folder'\)/,
-    'and offers it in the destination dropdown');
-assert.match(configSource, /where !== 'folder' && where !== 'both'/,
-    'a both size takes a file name, so two of them can clash');
-// The close calls no host object: `deleteFileAsync` at unload ran while
-// MediaMonkey was tearing the window down, and the next library action raised
-// "Application throw an exception: Invalid pointer operation" (0.9.0-rc9).
-assert.match(dialogCode, /addEventListener\('unload', cleanUpWindow\)/,
-    'the close is heard on the page itself');
-assert.match(dialogCode, /function cleanUpWindow\(\)[\s\S]{0,400}?stopSpin\(null\)/,
-    'the close steps the ring');
-assert.doesNotMatch(dialogCode, /function cleanUpWindow\(\)[\s\S]{0,700}?deleteTempFile/,
-    'and makes no host call while the window is being torn down');
-assert.doesNotMatch(dialogCode, /cleanupCoverTemps/,
-    'the unload-time delete is gone');
-assert.match(dialogCode, /function sweepCoverTemps\(\)[\s\S]{0,500}?left\.forEach\(deleteTempFile\)/,
-    'the files are deleted on the next open, when the host answers');
-assert.match(dialogCode, /sweepCoverTemps\(\);\s*start\(\);/,
-    'swept before the window reads anything');
-assert.match(dialogCode, /function deleteTempFile[\s\S]{0,600}?done\.then\(function \(\) \{\}, function \(\) \{\}\)/,
-    'a failed delete is swallowed, never raised in the host box');
-
-// The tab runs on the engine's own promises and on the host's own `then`:
-// `window.localPromise` adopts what it is given through MediaMonkey's promise
-// methods, and doing that here raised "promise.then1 is not a function" on the
-// first open (0.9.0-rc2), before a row was drawn.
-assert.doesNotMatch(dialogCode, /window\.localPromise\(art\./,
-    'the tab never hands the engine\'s promise to the host wrapper');
-assert.doesNotMatch(dialogCode, /window\.localPromise\(track\.loadCoverListAsync/,
-    'nor the host\'s cover list');
-assert.match(dialogCode, /art\.fetchIndexAsync\(gate\.release \? releaseId : '', gate\.group\)\.then\(/,
-    'the index is read through its own then');
-assert.match(dialogCode, /art\.downloadAsync\(choice\.url\)\.then\(/, 'and so is the download');
-assert.match(dialogCode, /art\.applyCoverAsync\(plan, choices\)\.then\(/, 'and the write');
-assert.match(dialogCode, /typeof listed\.then !== 'function'/,
-    'a host that hands back no promise leaves the library line empty');
-assert.doesNotMatch(dialogCode, /return downloadPreviewAsync\(token\)/,
-    'the preview is its own work, not a promise handed to the reader of the index');
+assert.match(dialogCode, /show\(UI\.coverOverwriteRow, true\)/, 'shown with the sizes it applies to');
+assert.doesNotMatch(stripComments(dialogCode), /coverReplace|Replace the front cover/,
+    'the window offers no replace-the-cover tick: it writes no tag');
 
 // The tab never writes the setting: the configuration page is the only place a
 // destination or a default name is stored.
@@ -741,65 +734,51 @@ const saveCoverCode = dialogCode.slice(dialogCode.indexOf('function saveCoverArt
 assert.doesNotMatch(saveCoverCode, /applySelectionAsync/, 'Save cover art never writes tags');
 assert.match(saveCoverCode, /setBusy\(true\)/, 'an artwork write locks the window like Apply does');
 
-// The tag's picture is written by the host, not by this module, so the report
-// says what the host stored beside the file it was given instead of assuming
-// the two are the same (0.9.0-rc18).
-assert.match(dialogCode, /function coverStoredText\(stored\)/,
-    'the report has a sentence for the stored picture');
-assert.match(dialogCode, /if \(choice\.stored\)/,
-    'and says it only for a size the press measured');
-assert.match(dialogCode, /stored\.frontCovers > 1/,
-    'a tag that kept a second front cover says so instead of naming a format');
-assert.match(artCode, /frontCovers: info\.frontCovers\.length/,
-    'and the press records how many front covers the tag holds after it');
-assert.match(artCode, /result\.stored = \{[\s\S]{0,400}?tagBytes:/,
-    'the press records what the host stored, what it was given and the growth');
+// The report says what was written, and nothing about a tag copy: there is no
+// host picture to measure any more.
+assert.match(dialogCode, /function coverReportText\(result\)/,
+    'the report has one sentence per destination');
+assert.match(dialogCode, /Wrote %s into the album folder as %s\./,
+    'it names the file that was written');
+assert.doesNotMatch(stripComments(dialogCode), /coverStoredText|tagBytes|tagType|MediaMonkey stored its own/,
+    'and says nothing about what a tag holds');
 
-// A host that stores its own image can change the picture at either call, so
-// the press reads the add's own answer before any commit and the report says
-// which of the two re-encoded it (0.9.0-rc24).
-assert.match(artCode, /function imageFormat\(buffer\)/,
-    'a picture\'s format is read from its own bytes, never from a file name');
-assert.match(artCode, /type: imageFormat\(buffer\)/,
-    'and the size probe answers it beside the pixels it found');
-assert.match(artCode, /async function coverAddedFactsAsync\(cover\)/,
-    'the add\'s own answer is read before any commit');
-assert.match(artCode, /var givenType = \(await probedTypeAsync\(coverUrl\)\) \|\| typeOfPath\(coverFile\);/,
-    'the format the host was given is the image\'s own, with the file name only as a fallback');
-assert.match(artCode, /addedType: added\.type/,
-    'and recorded beside the format the tag ended up with');
-assert.match(dialogCode, /The add had answered/,
-    'the report places a re-encoding at the add or at the commit');
-assert.match(artCode, /function listCovers\(list\)/,
-    'the host\'s cover list is read whatever shape it hands back');
-assert.match(artCode, /typeof list\.removeAsync === 'function'/,
-    'and the replace tick takes the old front cover off through that list');
-assert.match(artCode, /async function addedCoverAsync\(track, before, added\)/,
-    'the press measures the cover it added, not whichever the list puts first');
-assert.match(artCode, /var nowList = await coverListAsync\(track\);/,
-    'the replace reads the track\'s list again after the add, because the one before it is stale');
-assert.match(artCode, /function sameCover\(a, b\)/,
-    'so the cover this press wrote is told from the one that was there by handle or key');
-assert.match(artCode, /function pictureInTag\(cover\)/,
-    'a picture the tag only points at is told from one it holds');
-assert.match(artCode, /if \(!pictureInTag\(placed\.cover\) && cover && typeof cover\.move2TagAsync === 'function'\)/,
-    'the commit is asked first and the move into the tag is only the fallback');
-assert.match(artCode, /getFileSizeAsync/,
-    'the numbers are the host\'s own file sizes');
-assert.match(artCode, /typeof cover\.getSizeInfoAsync === 'function'/,
-    'and the picture\'s size is asked of the cover, not assumed');
+// The close calls no host object: `deleteFileAsync` at unload ran while
+// MediaMonkey was tearing the window down, and the next library action raised
+// "Application throw an exception: Invalid pointer operation" (0.9.0-rc9).
+assert.match(dialogCode, /addEventListener\('unload', cleanUpWindow\)/,
+    'the close is heard on the page itself');
+assert.match(dialogCode, /function cleanUpWindow\(\)[\s\S]{0,400}?stopSpin\(null\)/,
+    'the close steps the ring');
+assert.doesNotMatch(dialogCode, /function cleanUpWindow\(\)[\s\S]{0,700}?deleteTempFile/,
+    'and makes no host call while the window is being torn down');
+assert.doesNotMatch(dialogCode, /cleanupCoverTemps/,
+    'the unload-time delete is gone');
+assert.match(dialogCode, /function sweepCoverTemps\(\)[\s\S]{0,500}?left\.forEach\(deleteTempFile\)/,
+    'the files are deleted on the next open, when the host answers');
+assert.match(dialogCode, /sweepCoverTemps\(\);\s*start\(\);/, 'swept before the window reads anything');
+assert.match(dialogCode, /function deleteTempFile[\s\S]{0,600}?done\.then\(function \(\) \{\}, function \(\) \{\}\)/,
+    'a failed delete is swallowed, never raised in the host box');
 
-// MediaMonkey writes the tag's picture from the file it is handed, so the file
-// it is handed is named for the image it holds: a temp name says nothing, and
-// the 55.8 kB JPEG came back as a 293 kB PNG inside the tag (0.9.0-rc19).
-assert.match(artCode, /function typedTempPath\(temp, url\)/,
-    'a temp file is named for the image its URL serves');
-assert.match(artCode, /return downloadIntoAsync\(url, typedTempPath\(file, url\), sizeKey\);/,
-    'and the tag half downloads into that name');
+// The tab runs on the engine's own promises and on the host's own `then`:
+// `window.localPromise` adopts what it is given through MediaMonkey's promise
+// methods, and doing that here raised "promise.then1 is not a function" on the
+// first open (0.9.0-rc2), before a row was drawn.
+assert.doesNotMatch(dialogCode, /window\.localPromise\(art\./,
+    'the tab never hands the engine\'s promise to the host wrapper');
+assert.doesNotMatch(dialogCode, /window\.localPromise\(track\.loadCoverListAsync/,
+    'nor the host\'s cover list');
+assert.match(dialogCode, /art\.fetchIndexAsync\(gate\.release \? releaseId : '', gate\.group\)\.then\(/,
+    'the index is read through its own then');
+assert.match(dialogCode, /art\.downloadAsync\(choice\.url\)\.then\(/, 'and so is the preview download');
+assert.match(dialogCode, /typeof listed\.then !== 'function'/,
+    'a host that hands back no promise leaves the library line empty');
+assert.doesNotMatch(dialogCode, /return downloadPreviewAsync\(token\)/,
+    'the preview is its own work, not a promise handed to the reader of the index');
 
-// --------------------------------------------------------------------------
-// The write path, against fake tracks
-// --------------------------------------------------------------------------
+/* -------------------------------------------------------------------------- *
+ * The write path, against fake folders
+ * -------------------------------------------------------------------------- */
 
 let tempFiles = 0;
 const downloads = [];
@@ -817,29 +796,21 @@ global.app.utils = {
             // own downloader leaves it.
             if (/[\\/]Music[\\/]/.test(options.filePath)) folderFiles.add(options.filePath);
         }
-    },
-    canFileStoreImages: (file) => !/\.wav$/i.test(String(file))
+    }
 };
 
 global.window.mbzFetch = mbzFetch;
 global.window.mbzArt = art;
 
 // The album folder as the host sees it: the names taken, and whether the file
-// of that name is still there. A host that finds the name taken writes `_2`
-// beside it — the very thing the replace tick is for.
+// of that name is still there.
 const folderFiles = new Set();
 const removedFiles = [];
-
-// The host's own file sizes: the image a size downloads, and the track once the
-// commit has written the picture into it.
-const fileSizes = new Map();
-const IMAGE_BYTES = 47000;
-const TAG_BYTES = 273000;
 
 function hostFilesystem(exists, remove) {
     return {
         fileExistsAsync: async (path) => (exists ? exists(path) : folderFiles.has(path)),
-        getFileSizeAsync: async (path) => (fileSizes.has(path) ? fileSizes.get(path) : IMAGE_BYTES),
+        getFileSizeAsync: async () => 47000,
         deleteFileAsync: async (path) => {
             if (remove) return remove(path);
             if (!folderFiles.has(path)) throw new Error('no such file');
@@ -851,91 +822,22 @@ function hostFilesystem(exists, remove) {
 
 global.app.filesystem = hostFilesystem();
 
-// The format is the bytes', not the name's: the archive can answer a PNG for a
-// URL that ends `.jpg`, and a report that trusted the extension called it a
-// JPEG (0.9.0-rc24).
-assert.strictEqual(
-    art.imageFormat(new Uint8Array([0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10, 0x4A, 0x46, 0x49, 0x46, 0x00, 0x01])),
-    'image/jpeg', 'a JPEG header is a JPEG whatever the file is called');
-assert.strictEqual(
-    art.imageFormat(new Uint8Array([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D])),
-    'image/png', 'and a PNG header is a PNG');
-assert.strictEqual(
-    art.imageFormat(new Uint8Array([0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0A, 0x0B])),
-    '', 'and bytes that say nothing are no format at all');
-assert.strictEqual(
-    art.imageFormat(new Uint8Array([0x89, 0x50, 0x4E])), '',
-    'too few bytes to say are no format either');
+/*
+ * A track that refuses every artwork call.
+ *
+ * 0.9.0 writes a file and no tag, so the write is handed tracks only to know
+ * where they are. A cover call on one of these is the bug this guard exists for,
+ * so they throw instead of counting.
+ */
+function untouchableTrack(file) {
+    const refuse = () => { throw new Error('the artwork path must not touch a track'); };
 
-// A `Cover` never writes a file any more: the folder half is a download, so a
-// cover is only ever made for a tag.
-function fakeCover(storage) {
     return {
-        coverStorage: storage,
-        moved: false,
-        // An added picture is the track's front cover, as the host's own add
-        // makes it.
-        coverType: 0,
-        // The host's picture names a format and a size; by default it is the
-        // file it was given.
-        pictureType: 'image/jpeg',
-        width: 500,
-        height: 499,
-        bytes: IMAGE_BYTES,
-        getSizeInfoAsync: async function () { return { size: this.bytes }; },
-        move2TagAsync: async function () { this.moved = true; this.coverStorage = 0; }
-    };
-}
-
-function fakeTrack(file, covers) {
-    const track = {
         path: file,
-        covers: covers || [],
-        added: [],
-        removed: [],
-        commits: 0,
-        // The host's CoverList removes by the object it was given.
-        loadCoverListAsync: async function () {
-            const list = this.covers;
-
-            if (!list.removeAsync) {
-                list.removeAsync = async function (cover) {
-                    const at = this.indexOf(cover);
-                    if (at < 0) return 0;
-                    this.splice(at, 1);
-                    track.removed.push(cover);
-                    return 1;
-                };
-            }
-
-            return list;
-        },
-        addCoverAsync: async function (coverFile) {
-            const cover = fakeCover(1);
-            cover.source = coverFile;
-            this.added.push(cover);
-            this.covers.push(cover);
-            return cover;
-        },
-        commitAsync: async function () {
-            this.commits++;
-
-            // The user's artwork setting says the tag, so the commit embeds a
-            // picture that is still a file: the press asks for the commit
-            // first and only moves the picture in when that left it a file
-            // (0.9.0-rc23).
-            this.covers.forEach(function (cover) {
-                if (cover.coverStorage === 1) cover.coverStorage = 0;
-            });
-
-            // The picture the tag now holds is the file's new size: what is
-            // measured is the picture, not the ID3 frame around it.
-            const picture = this.added[this.added.length - 1];
-            fileSizes.set(file, (fileSizes.get(file) || IMAGE_BYTES) + ((picture && picture.bytes) || 0));
-        }
+        addCoverAsync: refuse,
+        commitAsync: refuse,
+        loadCoverListAsync: refuse
     };
-
-    return track;
 }
 
 const artIndex = art.parseIndex({ images: [{
@@ -953,14 +855,14 @@ const artIndex = art.parseIndex({ images: [{
     const archiveCalls = [];
     const archiveAnswers = new Map();
     const archiveUrl = (path) => 'https://coverartarchive.org/' + path + '/';
-    const front = (url) => ({
+    const frontImage = (url) => ({
         approved: true, front: true, image: url, thumbnails: { '500': url + '-500.jpg' }
     });
 
-    archiveAnswers.set(archiveUrl('release/' + ownMbid), { images: [front('https://archive.org/own.png')] });
+    archiveAnswers.set(archiveUrl('release/' + ownMbid), { images: [frontImage('https://archive.org/own.png')] });
     archiveAnswers.set(archiveUrl('release/' + emptyMbid), { images: [] });
     archiveAnswers.set(archiveUrl('release-group/' + groupMbid), {
-        images: [front('https://archive.org/group.png')],
+        images: [frontImage('https://archive.org/group.png')],
         release: 'https://musicbrainz.org/release/' + sourceMbid
     });
 
@@ -992,8 +894,6 @@ const artIndex = art.parseIndex({ images: [{
     FakeArchiveRequest.prototype.setRequestHeader = function (name, value) { this.headers[name] = value; };
     FakeArchiveRequest.prototype.abort = function () {};
     FakeArchiveRequest.prototype.send = function () {
-        // An image is answered as bytes, the way the size probe reads it: a JPEG
-        // header with the pixels that picture really has.
         const picture = imageAnswers.get(this.url);
 
         if (picture) {
@@ -1060,375 +960,76 @@ const artIndex = art.parseIndex({ images: [{
 
     global.window.mbzFetch = mbzFetch;
 
-    // One size into the tag, one download for two tracks.
-    const first = fakeTrack('C:\\Music\\A\\01.mp3');
-    const second = fakeTrack('C:\\Music\\A\\02.mp3');
-    const tagRun = await art.applyCoverAsync(
-        { index: artIndex, tracks: [first, second], replace: false },
-        [{ size: '500', where: 'tag', name: 'cover-500' }]
+    // ---------------------------------------------------------------------
+    // One size into the album folder
+    // ---------------------------------------------------------------------
+
+    const tracks = [untouchableTrack('C:\\Music\\A\\01.mp3'), untouchableTrack('C:\\Music\\A\\02.mp3')];
+    const run = await art.applyCoverAsync(
+        { index: artIndex, tracks: tracks, folder: 'C:\\Music\\A' },
+        [{ size: '500', where: 'folder', name: 'cover-500' }]
     );
 
     assert.strictEqual(downloads.length, 1, 'one download per size, however many tracks');
-    assert.strictEqual(tagRun.choices[0].written, 2, 'both tracks are written');
-    assert.strictEqual(tagRun.tempFiles.length, 1, 'the temp file is named for the window to delete');
-    assert.strictEqual(first.commits, 1, 'one commit per track');
-    assert.strictEqual(first.added[0].coverStorage, 0, 'the commit puts the art in the tag');
-    assert.strictEqual(first.added[0].moved, false, 'and the move into the tag is not asked for');
-    assert.strictEqual(tagRun.choices[0].stored.movedIntoTag, false,
-        'which the report says, so a format the host changed is placed');
+    assert.strictEqual(run.choices[0].written, 1, 'the file is written once');
+    assert.strictEqual(run.choices[0].where, 'folder');
+    assert.strictEqual(run.choices[0].file, 'C:\\Music\\A\\cover-500.jpg');
+    assert.strictEqual(run.choices[0].name, 'cover-500.jpg', 'the report names the file on disk');
+    assert.ok(downloads.some((entry) => entry.file === 'C:\\Music\\A\\cover-500.jpg'),
+        'the image is downloaded into the chosen folder');
+    assert.strictEqual(tempFiles, 0, 'and not into a temp file: no tag is built from it');
+    assert.strictEqual(run.tempFiles, undefined, 'so the press hands the window no temp file to sweep');
+    assert.strictEqual(run.choices[0].stored, undefined, 'and measures nothing: there is no tag copy');
 
-    // The tag's picture is the host's, not necessarily the downloaded file: the
-    // press measures both, once per size (0.9.0-rc18).
-    assert.strictEqual(tagRun.choices[0].stored.givenBytes, IMAGE_BYTES,
-        'the file the size downloaded is measured');
-    assert.strictEqual(tagRun.choices[0].stored.givenType, 'image/jpeg',
-        'with the format its own name says');
-    assert.strictEqual(tagRun.choices[0].stored.tagBytes, IMAGE_BYTES,
-        'and so is the picture the host says it stored');
-    assert.strictEqual(tagRun.choices[0].stored.tagType, 'image/jpeg',
-        'with the format its store names');
-    assert.strictEqual(tagRun.choices[0].stored.grown, IMAGE_BYTES,
-        'and how much the track grew by writing it');
+    // A tag row is refused rather than turned into a file nobody asked for: a
+    // window left open across the change can still hand one over.
+    downloads.length = 0;
 
-    // A host that stores the picture its own way is visible, not assumed away:
-    // 47 kB handed over, 273 kB of PNG in the tag.
-    const converting = fakeTrack('C:\\Music\\A\\44.mp3');
-    // A host that stores the picture its own way does it in the commit, which
-    // is where MediaMonkey writes the artwork into the tag (0.9.0-rc23).
-    converting.commitAsync = async function () {
-        this.commits++;
-
-        const picture = this.added[this.added.length - 1];
-
-        if (picture) {
-            picture.coverStorage = 0;
-            picture.pictureType = 'image/png';
-            picture.bytes = TAG_BYTES;
-        }
-
-        fileSizes.set(this.path, (fileSizes.get(this.path) || IMAGE_BYTES) + TAG_BYTES);
-    };
-
-    const convertedRun = await art.applyCoverAsync(
-        { index: artIndex, tracks: [converting], replace: false },
+    const tagRun = await art.applyCoverAsync(
+        { index: artIndex, folder: 'C:\\Music\\A' },
         [{ size: '500', where: 'tag', name: 'cover-500' }]
     );
 
-    assert.deepStrictEqual(convertedRun.choices[0].stored, {
-        givenBytes: IMAGE_BYTES,
-        givenType: 'image/jpeg',
-        addedType: 'image/jpeg',
-        addedBytes: IMAGE_BYTES,
-        addedStorage: 1,
-        tagBytes: TAG_BYTES,
-        tagType: 'image/png',
-        frontCovers: 1,
-        movedIntoTag: false,
-        grown: TAG_BYTES
-    }, 'what the host kept is recorded beside what it was given');
+    assert.strictEqual(tagRun.choices[0].refused, 'no-tag-write', 'a tag size is refused by name');
+    assert.strictEqual(tagRun.choices[0].written, 0);
+    assert.deepStrictEqual(downloads, [], 'and nothing is downloaded or written for it');
 
-    // The add answered a JPEG and the tag holds a PNG: this is the one shape of
-    // answer that places the change at the commit rather than at the add
-    // (0.9.0-rc24).
-    assert.notStrictEqual(convertedRun.choices[0].stored.addedType,
-        convertedRun.choices[0].stored.tagType,
-        'the add and the commit are told apart, so the report can say which changed the picture');
-
-    // The host is given the file under a name that says what the image is. The
-    // name a temp path carries says nothing, and that is what came back as a
-    // PNG in the tag (0.9.0-rc19).
-    const namelessTemp = global.app.utils.getTempFilePathAsync;
-    global.app.utils.getTempFilePathAsync = async () => 'C:\\Temp\\mm_778812';
-
-    const named = fakeTrack('C:\\Music\\A\\45.mp3');
-    const namedRun = await art.applyCoverAsync(
-        { index: artIndex, tracks: [named], replace: false },
-        [{ size: '500', where: 'tag', name: 'cover-500' }]
+    const bothRun = await art.applyCoverAsync(
+        { index: artIndex, folder: 'C:\\Music\\A' },
+        [{ size: '500', where: 'both', name: 'cover-500' }]
     );
 
-    global.app.utils.getTempFilePathAsync = namelessTemp;
+    assert.strictEqual(bothRun.choices[0].refused, 'no-tag-write', 'a stored `both` size is refused too');
 
-    assert.strictEqual(named.added[0].source, 'C:\\Temp\\mm_778812.jpg',
-        'the host is handed a file named for the JPEG it holds');
-    assert.deepStrictEqual(namedRun.tempFiles, ['C:\\Temp\\mm_778812.jpg'],
-        'and that is the file the window sweeps');
+    // One refused size does not take the rest of the press with it.
+    folderFiles.clear();
 
-    // A front cover already there is kept unless replace is ticked.
-    const covered = fakeTrack('C:\\Music\\A\\03.mp3', [{ coverType: 0 }]);
-    const keptRun = await art.applyCoverAsync(
-        { index: artIndex, tracks: [covered], replace: false },
-        [{ size: '500', where: 'tag', name: 'cover-500' }]
+    const mixedWhere = await art.applyCoverAsync(
+        { index: artIndex, folder: 'C:\\Music\\A' },
+        [
+            { size: '500', where: 'tag', name: 'cover-500' },
+            { size: '1200', where: 'folder', name: 'cover-1200' }
+        ]
     );
 
-    assert.strictEqual(keptRun.choices[0].kept, 1, 'a track with a front cover is kept');
-    assert.strictEqual(covered.added.length, 0, 'and nothing is added to it');
+    assert.deepStrictEqual(mixedWhere.choices.map((choice) => choice.refused),
+        ['no-tag-write', '']);
+    assert.strictEqual(mixedWhere.choices[1].written, 1, 'the folder size is still written');
 
-    const replacedRun = await art.applyCoverAsync(
-        { index: artIndex, tracks: [covered], replace: true },
-        [{ size: '500', where: 'tag', name: 'cover-500' }]
+    // A folder size with no folder is refused, never written to a guessed path.
+    const noFolder = await art.applyCoverAsync(
+        { index: artIndex, folder: '' },
+        [{ size: '500', where: 'folder', name: 'cover.jpg' }]
     );
 
-    assert.strictEqual(replacedRun.choices[0].written, 1, 'the replace tick writes over it');
+    assert.strictEqual(noFolder.choices[0].refused, 'no-folder');
 
-    // The host's cover list is a `CoverList`, not an array: a length, indexes
-    // under its lock, and `removeAsync` to take a cover off the track. Read as
-    // an array it held nothing, so a front cover already there was never seen:
-    // the replace tick added a second picture and the report measured whichever
-    // the list put first — the PNG that was there, not the JPEG just written
-    // (0.9.0-rc20).
-    function fakeCoverList(covers) {
-        const items = covers.slice();
+    // Two sizes with one name: the first file wins, the second is refused.
+    folderFiles.clear();
+    downloads.length = 0;
 
-        return {
-            get length() { return items.length; },
-            getValue: (index) => items[index],
-            locked: (func) => func(),
-            removeAsync: async function (cover) {
-                const at = items.indexOf(cover);
-                if (at < 0) return 0;
-                items.splice(at, 1);
-                return 1;
-            },
-            items: items
-        };
-    }
-
-    assert.strictEqual(art.listCovers([{ id: 1 }]).length, 1, 'an array is read as it is');
-    assert.strictEqual(art.listCovers(fakeCoverList([{ id: 1 }, { id: 2 }])).length, 2,
-        'a host list is read through its length and indexes');
-    assert.deepStrictEqual(art.listCovers(null), [], 'and no list is no covers');
-
-    const oldPng = {
-        coverType: 0,
-        coverStorage: 0,
-        pictureType: 'image/png',
-        persistentID: 'old-cover',
-        bytes: TAG_BYTES,
-        getSizeInfoAsync: async function () { return { size: this.bytes }; }
-    };
-    const hostList = fakeCoverList([oldPng]);
-    const hostTrack = {
-        path: 'C:\\Music\\A\\50.mp3',
-        commits: 0,
-        loadCoverListAsync: async () => hostList,
-        addCoverAsync: async function (coverFile) {
-            const cover = fakeCover(1);
-            cover.source = coverFile;
-            cover.persistentID = 'new-cover';
-            hostList.items.push(cover);
-            return cover;
-        },
-        commitAsync: async function () {
-            this.commits++;
-            hostList.items.forEach(function (cover) {
-                if (cover.coverStorage === 1) cover.coverStorage = 0;
-            });
-        }
-    };
-
-    const hostListRun = await art.applyCoverAsync(
-        { index: artIndex, tracks: [hostTrack], replace: true },
-        [{ size: '500', where: 'tag', name: 'cover-500' }]
-    );
-
-    assert.strictEqual(hostListRun.choices[0].written, 1);
-    assert.strictEqual(hostListRun.choices[0].replacedCovers, 1,
-        'the front cover that was there is replaced, not joined');
-    assert.strictEqual(hostList.items.length, 1, 'so the track is left with one front cover');
-    assert.strictEqual(hostList.items[0].pictureType, 'image/jpeg',
-        'the picture this press wrote');
-    assert.strictEqual(hostListRun.choices[0].stored.tagType, 'image/jpeg',
-        'and the report measures that picture, not the PNG it replaced');
-    assert.strictEqual(hostListRun.choices[0].stored.tagBytes, IMAGE_BYTES);
-    assert.strictEqual(hostListRun.choices[0].stored.addedType, 'image/jpeg',
-        'what the add answered is kept, so a host that changes the picture later is placed');
-    assert.strictEqual(hostListRun.choices[0].stored.addedBytes, IMAGE_BYTES);
-    assert.strictEqual(hostListRun.choices[0].stored.givenType, 'image/jpeg');
-    assert.strictEqual(hostTrack.commits, 1, 'one commit, after the swap');
-
-    // The list read before the add is stale: a cover taken off through it
-    // answers `0` and stays, so the tag kept two front covers and the report
-    // went on measuring the PNG it had not replaced. The replace reads the
-    // list again after the add and takes off every front cover but this
-    // press's (0.9.0-rc22).
-    const stalePng = {
-        coverType: 0,
-        coverStorage: 0,
-        pictureType: 'image/png',
-        persistentID: 'stale-cover',
-        bytes: TAG_BYTES,
-        getSizeInfoAsync: async function () { return { size: this.bytes }; }
-    };
-    const freshList = fakeCoverList([stalePng]);
-    const freshItems = freshList.items;
-    const staleList = {
-        get length() { return freshItems.length; },
-        getValue: (index) => freshItems[index],
-        locked: (func) => func(),
-        removeAsync: async () => 0,   // it does not hold the cover it is given
-        items: freshItems
-    };
-    const staleTrack = {
-        path: 'C:\\Music\\A\\52.mp3',
-        commits: 0,
-        loads: 0,
-        loadCoverListAsync: async function () {
-            this.loads++;
-            return this.loads === 1 ? staleList : freshList;
-        },
-        addCoverAsync: async function (coverFile) {
-            const cover = fakeCover(1);
-            cover.source = coverFile;
-            cover.persistentID = 'fresh-cover';
-            freshItems.push(cover);
-            return cover;
-        },
-        commitAsync: async function () {
-            this.commits++;
-            freshItems.forEach(function (cover) {
-                if (cover.coverStorage === 1) cover.coverStorage = 0;
-            });
-        }
-    };
-
-    const staleRun = await art.applyCoverAsync(
-        { index: artIndex, tracks: [staleTrack], replace: true },
-        [{ size: '500', where: 'tag', name: 'cover-500' }]
-    );
-
-    assert.strictEqual(staleRun.choices[0].replacedCovers, 1,
-        'the cover that was there is taken off through the list read after the add');
-    assert.strictEqual(freshItems.length, 1, 'so the track is left with one front cover');
-    assert.strictEqual(freshItems[0].persistentID, 'fresh-cover', 'the picture this press wrote');
-    assert.strictEqual(staleRun.choices[0].stored.frontCovers, 1,
-        'and the report knows the tag holds one');
-    assert.strictEqual(staleRun.choices[0].stored.tagType, 'image/jpeg',
-        'so it measures the JPEG, not the PNG it replaced');
-    assert.strictEqual(staleTrack.commits, 1, 'one commit, after the swap');
-
-    // A host that will not take the old cover off leaves two: the report says
-    // that, rather than naming the format of whichever it happens to measure.
-    const stuckPng = {
-        coverType: 0,
-        coverStorage: 0,
-        pictureType: 'image/png',
-        persistentID: 'stuck-cover',
-        bytes: TAG_BYTES,
-        getSizeInfoAsync: async function () { return { size: this.bytes }; }
-    };
-    const stuckList = fakeCoverList([stuckPng]);
-    stuckList.removeAsync = async () => 0;
-    const stuckTrack = {
-        path: 'C:\\Music\\A\\53.mp3',
-        commits: 0,
-        loadCoverListAsync: async () => stuckList,
-        addCoverAsync: async function (coverFile) {
-            const cover = fakeCover(1);
-            cover.source = coverFile;
-            cover.persistentID = 'stuck-new';
-            stuckList.items.push(cover);
-            return cover;
-        },
-        commitAsync: async function () {
-            this.commits++;
-            stuckList.items.forEach(function (cover) {
-                if (cover.coverStorage === 1) cover.coverStorage = 0;
-            });
-        }
-    };
-
-    const stuckRun = await art.applyCoverAsync(
-        { index: artIndex, tracks: [stuckTrack], replace: true },
-        [{ size: '500', where: 'tag', name: 'cover-500' }]
-    );
-
-    assert.strictEqual(stuckRun.choices[0].replacedCovers, 0,
-        'a cover the host will not take off is not counted as replaced');
-    assert.strictEqual(stuckRun.choices[0].stored.frontCovers, 2,
-        'and the report is told the tag holds two front covers');
-
-    // A host whose commit leaves the picture a file the tag only points at
-    // still gets it in: the move into the tag is the fallback, it costs a
-    // second commit, and the report says it was used (0.9.0-rc23).
-    const fileOnly = fakeTrack('C:\\Music\\A\\54.mp3');
-    fileOnly.commitAsync = async function () { this.commits++; };
-
-    const fileOnlyRun = await art.applyCoverAsync(
-        { index: artIndex, tracks: [fileOnly], replace: false },
-        [{ size: '500', where: 'tag', name: 'cover-500' }]
-    );
-
-    assert.strictEqual(fileOnly.added[0].moved, true,
-        'a picture the commit left a file is moved into the tag');
-    assert.strictEqual(fileOnly.commits, 2, 'and committed again to write it');
-    assert.strictEqual(fileOnlyRun.choices[0].stored.movedIntoTag, true,
-        'which the report says, so the format a host changes is placed at the move');
-    assert.strictEqual(fileOnlyRun.choices[0].stored.tagType, 'image/jpeg',
-        'the picture the host was given');
-
-    // A host that re-encodes at the add: its own answer, read before any commit,
-    // already names the PNG. A report that only compared the tag with the file
-    // could not tell this from a host that re-encodes at the commit (0.9.0-rc24).
-    const addSidePng = fakeTrack('C:\\Music\\A\\55.mp3');
-    addSidePng.addCoverAsync = async function (coverFile) {
-        const cover = fakeCover(1);
-        cover.source = coverFile;
-        cover.pictureType = 'image/png';
-        cover.bytes = TAG_BYTES;
-        this.added.push(cover);
-        this.covers.push(cover);
-        return cover;
-    };
-
-    const addSideRun = await art.applyCoverAsync(
-        { index: artIndex, tracks: [addSidePng], replace: false },
-        [{ size: '500', where: 'tag', name: 'cover-500' }]
-    );
-
-    assert.strictEqual(addSideRun.choices[0].stored.addedType, 'image/png',
-        'the add\'s own answer is what the report reads');
-    assert.strictEqual(addSideRun.choices[0].stored.addedBytes, TAG_BYTES,
-        'with the size the host named for it');
-    assert.strictEqual(addSideRun.choices[0].stored.tagType, 'image/png',
-        'so the add and the tag name one format');
-    assert.strictEqual(addSideRun.choices[0].stored.givenType, 'image/jpeg',
-        'and the file it was handed was still a JPEG: the picture changed with the add');
-
-    // A front cover the host's own list holds keeps the track unless the tick
-    // is set: the list has to be read for that to be seen at all.
-    const keptList = fakeCoverList([{ coverType: 0, pictureType: 'image/png', bytes: TAG_BYTES }]);
-    const keptTrack = {
-        path: 'C:\\Music\\A\\51.mp3',
-        commits: 0,
-        loadCoverListAsync: async () => keptList,
-        addCoverAsync: async () => { throw new Error('a kept cover must not be added to'); },
-        commitAsync: async function () { this.commits++; }
-    };
-
-    const keptListRun = await art.applyCoverAsync(
-        { index: artIndex, tracks: [keptTrack], replace: false },
-        [{ size: '500', where: 'tag', name: 'cover-500' }]
-    );
-
-    assert.strictEqual(keptListRun.choices[0].kept, 1,
-        'a front cover the host list holds is seen and kept');
-    assert.strictEqual(keptListRun.choices[0].written, 0);
-    assert.strictEqual(keptTrack.commits, 0, 'and the track is not committed');
-
-    // A format that cannot hold an image is skipped, never written elsewhere.
-    const wav = fakeTrack('C:\\Music\\A\\04.wav', [{ coverType: 0 }]);
-    const wavRun = await art.applyCoverAsync(
-        { index: artIndex, tracks: [wav], replace: true },
-        [{ size: '500', where: 'tag', name: 'cover-500' }]
-    );
-
-    assert.strictEqual(wavRun.choices[0].skippedFormat, 1, 'a WAV is reported as skipped');
-    assert.strictEqual(wav.added.length, 0, 'and is not asked for a tag cover');
-
-    // Two folder sizes with one name: the first file wins, the second is refused.
-    const folderTracks = [fakeTrack('C:\\Music\\A\\05.mp3'), fakeTrack('C:\\Music\\A\\06.mp3')];
     const folderRun = await art.applyCoverAsync(
-        { index: artIndex, tracks: folderTracks, folder: 'C:\\Music\\A' },
+        { index: artIndex, folder: 'C:\\Music\\A' },
         [
             { size: '500', where: 'folder', name: 'cover.jpg' },
             { size: '1200', where: 'folder', name: 'cover.jpg' }
@@ -1440,50 +1041,12 @@ const artIndex = art.parseIndex({ images: [{
         'the second size with the same file name is refused, not overwritten');
     assert.strictEqual(folderRun.choices[1].written, 0);
 
-    // The file lands in the album folder: the image is downloaded into it, so
-    // no path is taken from a track and nothing can land in a parent folder
-    // (0.9.0-rc6).
-    assert.ok(downloads.some((entry) => entry.file === 'C:\\Music\\A\\cover.jpg'),
-        'the image is downloaded into the chosen folder');
-    assert.strictEqual(folderRun.choices[0].file, 'C:\\Music\\A\\cover.jpg');
-    assert.deepStrictEqual(folderRun.tempFiles, [],
-        'a folder-only size downloads into the folder, not a temp file');
-    assert.strictEqual(folderRun.choices[0].stored, null,
-        'and measures nothing: a folder-only size writes no tag');
+    // Two sizes for the folder, as the tab can ask for: two files.
+    folderFiles.clear();
+    downloads.length = 0;
 
-    // A folder-only size embeds nothing: no cover is made, no track is asked
-    // for one, and nothing is committed, so its tag is left as it was.
-    assert.deepStrictEqual(folderTracks[0].added, [],
-        'the anchor is never asked for a cover');
-    assert.deepStrictEqual(folderTracks[1].added, [],
-        'and neither is the other track');
-    assert.deepStrictEqual([folderTracks[0].covers.length, folderTracks[1].covers.length], [0, 0],
-        'so no track holds a cover of its own');
-    assert.deepStrictEqual([folderTracks[0].commits, folderTracks[1].commits], [0, 0],
-        'and no track is committed: a folder-only size writes no tag');
-
-    // A track that already has a front cover still gets the file: the "kept"
-    // rule is about the tag, and a folder-only size was told not to write one.
-    const alreadyCovered = [fakeTrack('C:\\Music\\C\\30.mp3', [{ coverType: 0 }])];
-    const folderOnlyCovered = await art.applyCoverAsync(
-        { index: artIndex, tracks: alreadyCovered, folder: 'C:\\Music\\C', replace: false },
-        [{ size: '500', where: 'folder', name: 'front' }]
-    );
-
-    assert.strictEqual(folderOnlyCovered.choices[0].written, 1, 'the file is still written');
-    assert.strictEqual(folderOnlyCovered.choices[0].kept, 0, 'and not counted as kept');
-    assert.strictEqual(folderOnlyCovered.choices[0].file, 'C:\\Music\\C\\front.jpg',
-        'the image is downloaded as the name set for the size');
-    assert.strictEqual(alreadyCovered[0].covers.length, 1, 'its own cover is left alone');
-    assert.strictEqual(alreadyCovered[0].covers[0].coverType, 0);
-    assert.deepStrictEqual(alreadyCovered[0].added, [], 'and it is never asked for another');
-    assert.strictEqual(alreadyCovered[0].commits, 0, 'and the track is never committed');
-
-    // Two sizes for the folder only, as the tab can ask for: two files, and
-    // still no tag write of either.
-    const twoSizes = [fakeTrack('C:\\Music\\A\\14.mp3'), fakeTrack('C:\\Music\\A\\15.mp3')];
     const twoRun = await art.applyCoverAsync(
-        { index: artIndex, tracks: twoSizes, folder: 'C:\\Music\\A' },
+        { index: artIndex, folder: 'C:\\Music\\A' },
         [
             { size: '500', where: 'folder', name: 'cover-500' },
             { size: '1200', where: 'folder', name: 'cover-1200' }
@@ -1497,13 +1060,6 @@ const artIndex = art.parseIndex({ images: [{
     assert.deepStrictEqual(twoRun.choices.map((choice) => choice.file),
         ['C:\\Music\\A\\cover-500.jpg', 'C:\\Music\\A\\cover-1200.jpg'],
         'the second size is not lost behind the first');
-    assert.deepStrictEqual(twoSizes[0].added, [],
-        'no cover is added for either save');
-    assert.strictEqual(twoSizes[0].covers.length, 0, 'so the track holds no cover afterwards');
-    assert.strictEqual(twoSizes[0].commits, 0, 'and no tag is committed for either size');
-    assert.deepStrictEqual(twoSizes[1].added, [],
-        'the other track is never asked for a cover');
-    assert.strictEqual(twoSizes[1].commits, 0);
 
     // The archive's `1200` can be the `500` under another name: it lists a
     // `1200` thumbnail for a 500 px image and answers that URL with the very
@@ -1526,7 +1082,7 @@ const artIndex = art.parseIndex({ images: [{
     downloads.length = 0;
 
     const smallRun = await art.applyCoverAsync(
-        { index: smallIndex, tracks: [fakeTrack('C:\\Music\\A\\40.mp3')], folder: 'C:\\Music\\A' },
+        { index: smallIndex, folder: 'C:\\Music\\A' },
         [
             { size: '500', where: 'folder', name: 'cover-500' },
             { size: '1200', where: 'folder', name: 'cover-1200' }
@@ -1562,7 +1118,7 @@ const artIndex = art.parseIndex({ images: [{
     downloads.length = 0;
 
     const bigRun = await art.applyCoverAsync(
-        { index: bigIndex, tracks: [fakeTrack('C:\\Music\\A\\41.mp3')], folder: 'C:\\Music\\A' },
+        { index: bigIndex, folder: 'C:\\Music\\A' },
         [
             { size: '500', where: 'folder', name: 'cover-500' },
             { size: '1200', where: 'folder', name: 'cover-1200' }
@@ -1590,7 +1146,7 @@ const artIndex = art.parseIndex({ images: [{
     downloads.length = 0;
 
     const oldRun = await art.applyCoverAsync(
-        { index: oldIndex, tracks: [fakeTrack('C:\\Music\\A\\42.mp3')], folder: 'C:\\Music\\A' },
+        { index: oldIndex, folder: 'C:\\Music\\A' },
         [
             { size: '500', where: 'folder', name: 'cover-500' },
             { size: '1200', where: 'folder', name: 'cover-1200' }
@@ -1607,7 +1163,7 @@ const artIndex = art.parseIndex({ images: [{
     downloads.length = 0;
 
     const unknownRun = await art.applyCoverAsync(
-        { index: artIndex, tracks: [fakeTrack('C:\\Music\\A\\43.mp3')], folder: 'C:\\Music\\A' },
+        { index: artIndex, folder: 'C:\\Music\\A' },
         [
             { size: '500', where: 'folder', name: 'cover-500' },
             { size: '1200', where: 'folder', name: 'cover-1200' }
@@ -1622,9 +1178,8 @@ const artIndex = art.parseIndex({ images: [{
     folderFiles.add('C:\\Music\\A\\folder.jpg');
     removedFiles.length = 0;
 
-    const replaceFile = [fakeTrack('C:\\Music\\A\\20.mp3')];
     const overwriteRun = await art.applyCoverAsync(
-        { index: artIndex, tracks: replaceFile, folder: 'C:\\Music\\A', overwrite: true },
+        { index: artIndex, folder: 'C:\\Music\\A', overwrite: true },
         [{ size: '500', where: 'folder', name: 'folder' }]
     );
 
@@ -1632,7 +1187,6 @@ const artIndex = art.parseIndex({ images: [{
         'the file of that name is deleted before the save');
     assert.strictEqual(overwriteRun.choices[0].file, 'C:\\Music\\A\\folder.jpg',
         'and the image is written as folder.jpg, not folder_2.jpg');
-    assert.deepStrictEqual(replaceFile[0].added, [], 'no track is asked for a cover');
     assert.strictEqual(overwriteRun.choices[0].replaced, true, 'the report says the file was replaced');
     assert.strictEqual(overwriteRun.choices[0].name, 'folder.jpg');
 
@@ -1641,9 +1195,8 @@ const artIndex = art.parseIndex({ images: [{
     // have been a lie.
     folderFiles.add('C:\\Music\\A\\kept.jpg');
 
-    const keptFile = [fakeTrack('C:\\Music\\A\\21.mp3')];
     const keptFileRun = await art.applyCoverAsync(
-        { index: artIndex, tracks: keptFile, folder: 'C:\\Music\\A' },
+        { index: artIndex, folder: 'C:\\Music\\A' },
         [{ size: '500', where: 'folder', name: 'kept' }]
     );
 
@@ -1660,9 +1213,10 @@ const artIndex = art.parseIndex({ images: [{
     const canDelete = global.app.filesystem;
     global.app.filesystem = hostFilesystem(null, async () => { throw new Error('in use'); });
 
-    const locked = [fakeTrack('C:\\Music\\A\\22.mp3')];
+    downloads.length = 0;
+
     const lockedRun = await art.applyCoverAsync(
-        { index: artIndex, tracks: locked, folder: 'C:\\Music\\A', overwrite: true },
+        { index: artIndex, folder: 'C:\\Music\\A', overwrite: true },
         [{ size: '500', where: 'folder', name: 'locked' }]
     );
 
@@ -1671,78 +1225,21 @@ const artIndex = art.parseIndex({ images: [{
     assert.strictEqual(lockedRun.choices[0].refused, 'file-locked', 'the size is refused');
     assert.match(lockedRun.choices[0].message, /could not be replaced/, 'with its own sentence');
     assert.strictEqual(lockedRun.choices[0].written, 0, 'and nothing is written beside it');
-    assert.strictEqual(locked[0].added.length, 0, 'no track is asked for a cover');
     assert.ok(!downloads.some((entry) => entry.file === 'C:\\Music\\A\\locked.jpg'),
         'and nothing is downloaded over the file that would not go');
 
-    // A chosen folder that is not the first track's: the file goes there, and
-    // no track is asked for a cover either way.
-    const spread = [fakeTrack('C:\\Music\\A\\10.mp3'), fakeTrack('C:\\Music\\B\\11.mp3')];
-    const spreadRun = await art.applyCoverAsync(
-        { index: artIndex, tracks: spread, folder: 'C:\\Music\\B' },
-        [{ size: '500', where: 'folder', name: 'front.jpg' }]
-    );
+    // The preview is a temp file the window sweeps, downloaded under the name of
+    // the picture it holds.
+    const namelessTemp = global.app.utils.getTempFilePathAsync;
+    global.app.utils.getTempFilePathAsync = async () => 'C:\\Temp\\mm_778812';
 
-    assert.strictEqual(spreadRun.choices[0].written, 1, 'the file is written once');
-    assert.strictEqual(spreadRun.choices[0].file, 'C:\\Music\\B\\front.jpg',
-        'into the folder the tab chose, whichever track sits in it');
-    assert.deepStrictEqual([spread[0].added, spread[1].added], [[], []],
-        'and no track is touched: only the file is written');
-    assert.deepStrictEqual([spread[0].commits, spread[1].commits], [0, 0],
-        'nothing is committed for the folder-only size');
+    const preview = await art.downloadAsync('https://archive.org/front-500.jpg', '500');
 
-    // One size, both places: the tag copy on every track and one file in the
-    // album folder, from the one download.
-    folderFiles.clear();
+    global.app.utils.getTempFilePathAsync = namelessTemp;
 
-    const duo = [fakeTrack('C:\\Music\\A\\12.mp3'), fakeTrack('C:\\Music\\A\\13.mp3')];
-    const bothRun = await art.applyCoverAsync(
-        { index: artIndex, tracks: duo, folder: 'C:\\Music\\A' },
-        [{ size: '500', where: 'both', name: 'folder' }]
-    );
-
-    assert.strictEqual(bothRun.choices[0].where, 'both', 'the choice keeps its destination');
-    assert.strictEqual(bothRun.choices[0].written, 2, 'both tracks are written');
-    assert.strictEqual(bothRun.choices[0].name, 'folder.jpg', 'the file name is the one set for it');
-    assert.strictEqual(duo[0].added.length, 1,
-        'the track carries the tag copy and nothing else');
-    assert.strictEqual(duo[0].added[0].source, 'C:\\Music\\A\\folder.jpg',
-        'from the one download, which went into the album folder');
-    assert.strictEqual(duo[0].added[0].coverStorage, 0, 'the tag copy is in the tag');
-    assert.strictEqual(duo[0].added[0].moved, false, 'without a move of its own');
-    assert.deepStrictEqual(duo[0].removed, [], 'and nothing is taken back off the track');
-    assert.strictEqual(duo[1].added.length, 1, 'the other track gets the tag copy too');
-    assert.strictEqual(duo[1].added[0].coverStorage, 0,
-        'and the other track\'s copy is in its own tag');
-
-    // A stored `both` is read back as it was written.
-    const bothSetting = art.normalizeSetting({
-        version: art.readCoverSetting().version,
-        sizes: { '500': { where: 'both', name: 'folder' } }
-    });
-
-    assert.strictEqual(bothSetting.sizes['500'].where, 'both', 'the setting keeps a both size');
-
-    // A folder size with no folder is refused, never written to a guessed path.
-    const noFolder = await art.applyCoverAsync(
-        { index: artIndex, tracks: [fakeTrack('C:\\Music\\A\\07.mp3')], folder: '' },
-        [{ size: '500', where: 'folder', name: 'cover.jpg' }]
-    );
-
-    assert.strictEqual(noFolder.choices[0].refused, 'no-folder');
-
-    // One failing track is reported while the rest still commit.
-    const failing = fakeTrack('C:\\Music\\A\\08.mp3');
-    failing.addCoverAsync = async () => { throw new Error('no'); };
-    const survivor = fakeTrack('C:\\Music\\A\\09.mp3');
-    const mixed = await art.applyCoverAsync(
-        { index: artIndex, tracks: [failing, survivor], replace: true },
-        [{ size: '500', where: 'tag', name: 'cover-500' }]
-    );
-
-    assert.strictEqual(mixed.choices[0].failed.length, 1, 'the failure is kept');
-    assert.strictEqual(mixed.choices[0].written, 1, 'and the other track still writes');
-    assert.strictEqual(survivor.commits, 1);
+    assert.strictEqual(preview, 'C:\\Temp\\mm_778812.jpg',
+        'the preview is a temp file named for the JPEG it holds');
+    assert.ok(downloads.some((entry) => entry.file === preview), 'and it is the file downloaded');
 
     console.log('cover-path regression test passed');
 })().catch((error) => {
