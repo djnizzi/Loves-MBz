@@ -1107,6 +1107,12 @@ selected files are two entries with their counts, exactly as for an album.
   cover the commit left a file the tag points at — with a second commit to
   write it, and `movedIntoTag` in the report so a format the host changes is
   placed at the call that changed it (rc23);
+- where the picture changed: the add's own answer — the format and size it
+  names for the cover before any commit, read through `coverAddedFactsAsync` —
+  is recorded beside the tag's (`addedType`, `addedBytes`), so the report says
+  whether the add had already answered the PNG or the commit re-encoded the
+  JPEG, and the format the host was given is the image's own bytes
+  (`imageFormat`), never the extension of the file it was written under (rc24);
 - the replace: the tick reads the track's list again after the add, because
   the list read before it is stale and a cover taken off through it answered
   `0` and stayed — so a press leaves one front cover, and a tag that still
@@ -1123,7 +1129,7 @@ selected files are two entries with their counts, exactly as for an album.
 
 ### Checklist
 
-Built as `0.9.0-rc23` on 2026-12-05; the MediaMonkey checks at the end of this
+Built as `0.9.0-rc24` on 2026-12-06; the MediaMonkey checks at the end of this
 list are still open.
 
 - [x] `mbzArt.js`: index, image choice, size fallback, the setting, the download

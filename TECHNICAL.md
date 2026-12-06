@@ -812,7 +812,16 @@ path. `mbzFetch.js` supplies the queue (`enqueueAsync`), the spacing
   commit left outside the tag (`pictureInTag`: storage 0 and no
   `picturePath`), followed by the commit that writes it; `movedIntoTag` says
   which of the two put the picture there, so the report places a format the
-  host changed (rc23). Failures are collected
+  host changed (rc23). **Which call changed it.** A host that re-encodes can do
+  it at either call, and only the add's own answer — `coverAddedFactsAsync`,
+  read before any commit: `pictureType`, the size `getSizeInfoAsync` names,
+  `coverStorage` and `picturePath` — says which. The press keeps that answer
+  (`addedType`, `addedBytes`) beside the tag's and the report says either that
+  the add had already answered the PNG, or that the add had answered the JPEG
+  and the commit is what re-encoded it. The format the host was *given* is the
+  image's own, read from the first bytes the size probe already fetches
+  (`imageFormat`), because the name a file was written under proves nothing: a
+  PNG served for a `.jpg` URL is reported as a PNG (rc24). Failures are collected
   per track and per size, and the window reports them in one line per
   destination. Temp files are deleted on the window's next open, never from the
   close itself — a host call while MediaMonkey tears the page down (`unload`)

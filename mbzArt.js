@@ -601,6 +601,45 @@
     }
 
     /**
+     * The format a picture's own first bytes name, or '' when they say none.
+     *
+     * The name a file was written under says nothing about what it holds: the
+     * archive can answer a PNG for a URL that ends `.jpg`, and a report that
+     * read the extension called it an image/jpeg (0.9.0-rc24).
+     */
+    function imageFormat(buffer) {
+        var bytes = toBytes(buffer);
+
+        if (!bytes || bytes.length < 12) return '';
+
+        if (bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4E && bytes[3] === 0x47) {
+            return 'image/png';
+        }
+
+        if (bytes[0] === 0xFF && bytes[1] === 0xD8) return 'image/jpeg';
+
+        if (bytes[0] === 0x47 && bytes[1] === 0x49 && bytes[2] === 0x46) return 'image/gif';
+
+        if (bytes[0] === 0x52 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x46
+            && bytes[8] === 0x57 && bytes[9] === 0x45 && bytes[10] === 0x42 && bytes[11] === 0x50) {
+            return 'image/webp';
+        }
+
+        return '';
+    }
+
+    /** What a probe's bytes say: the pixels, and the format the file carries. */
+    function probedPicture(buffer) {
+        var size = imageDimensions(buffer);
+
+        return {
+            width: (size && size.width) || 0,
+            height: (size && size.height) || 0,
+            type: imageFormat(buffer)
+        };
+    }
+
+    /**
      * The first kilobytes of an image, and the pixel size they name.
      *
      * A range request, because the archive answers one (`206`) and keeps the
@@ -642,7 +681,7 @@
                         return;
                     }
 
-                    finish(imageDimensions(xhr.response));
+                    finish(probedPicture(xhr.response));
                 };
                 xhr.onerror = function () { finish(null); };
                 timer = setTimeout(function () { finish(null); }, PROBE_TIMEOUT_MS);
@@ -653,25 +692,54 @@
         });
     }
 
+    /*
+     * One probe per URL per window.
+     *
+     * The write reads the format the host is given from the same few kilobytes
+     * it already fetches to learn the picture's pixels, so a size is asked
+     * about once however many times its image is wanted (0.9.0-rc24).
+     */
+    var probeAnswers = {};
+
+    function probeCachedAsync(url) {
+        if (!url) return Promise.resolve(null);
+
+        if (!probeAnswers[url]) probeAnswers[url] = probeSizeAsync(url);
+
+        return probeAnswers[url];
+    }
+
+    /** The format the image at a URL carries, or '' when nothing will say. */
+    async function probedTypeAsync(url) {
+        try {
+            var probed = await probeCachedAsync(url);
+
+            return (probed && probed.type) || '';
+        } catch (e) {
+            return '';
+        }
+    }
+
     /**
      * The picture a size would write: the URL its ladder picks, and the size
-     * that image really is. `null` when the archive will not say.
+     * and format that image really has. `null` when the archive will not say.
      */
     async function measureAsync(index, sizeKey) {
         var chosen = chooseImage(index, sizeKey);
 
         if (!chosen || !chosen.url) return null;
 
-        var size = await probeSizeAsync(chosen.url);
+        var probed = await probeCachedAsync(chosen.url);
 
-        if (!size || !size.width || !size.height) return null;
+        if (!probed || !probed.width || !probed.height) return null;
 
         return {
             url: chosen.url,
             size: chosen.size,
             requested: sizeKey,
-            width: size.width,
-            height: size.height
+            width: probed.width,
+            height: probed.height,
+            type: probed.type || ''
         };
     }
 
@@ -918,6 +986,35 @@
         }
 
         return facts;
+    }
+
+    /**
+     * What the host says about the cover it has just added, before any commit:
+     * the picture's format and size, and where it says the picture sits.
+     *
+     * A host that stores its own image can change it at either call — the add
+     * that hands the file over, or the commit that writes the tag — and only
+     * the add's own answer, read before the commit, can say which
+     * (0.9.0-rc24).
+     */
+    async function coverAddedFactsAsync(cover) {
+        var facts = await coverFactsAsync(cover);
+        var storage = null;
+        var path = '';
+
+        try {
+            if (typeof cover.coverStorage === 'number') storage = cover.coverStorage;
+        } catch (e) {
+            storage = null;
+        }
+
+        try {
+            path = String(cover.picturePath || '');
+        } catch (e) {
+            path = '';
+        }
+
+        return { type: facts.type, bytes: facts.bytes, storage: storage, path: path };
     }
 
     /**
@@ -1515,6 +1612,7 @@
                 return {
                     name: place.name,
                     file: place.path,
+                    url: url,
                     replaced: place.replaced,
                     size: ladder[i],
                     stepped: ladder[i] !== sizeKey
@@ -1659,6 +1757,7 @@
                 // window's preview file when it already fetched that size, and
                 // the file the folder half just wrote when the size has one.
                 var coverFile = saved ? saved.file : '';
+                var coverUrl = saved ? (saved.url || '') : '';
 
                 if (!coverFile) {
                     var downloaded = downloads[sizeKey];
@@ -1670,6 +1769,7 @@
                     }
 
                     coverFile = downloaded.file;
+                    coverUrl = downloaded.url || '';
                     result.wroteSize = downloaded.size;
                 }
 
@@ -1677,8 +1777,11 @@
 
                 // What the host was given, and — once — what it stored: the
                 // report says the two beside each other instead of assuming a
-                // tag copy is the file that was downloaded.
+                // tag copy is the file that was downloaded. The format is the
+                // image's own, read from its first bytes, because the name a
+                // file was written under proves nothing (0.9.0-rc24).
                 var givenBytes = await fileBytesAsync(coverFile);
+                var givenType = (await probedTypeAsync(coverUrl)) || typeOfPath(coverFile);
                 var measured = false;
 
                 for (var step = 0; step < tracks.length; step++) {
@@ -1714,6 +1817,11 @@
 
                         var beforeBytes = measured ? 0 : await fileBytesAsync(path);
                         var cover = await track.addCoverAsync(coverFile);
+                        // What the add alone answered, before any commit: it is
+                        // what tells a host that re-encodes when it adds the
+                        // picture from one that does it at the commit
+                        // (0.9.0-rc24).
+                        var added = await coverAddedFactsAsync(cover);
                         var movedIntoTag = false;
 
                         // The tick replaces: the front cover that was there goes
@@ -1771,7 +1879,10 @@
 
                             result.stored = {
                                 givenBytes: givenBytes,
-                                givenType: typeOfPath(coverFile),
+                                givenType: givenType,
+                                addedType: added.type,
+                                addedBytes: added.bytes,
+                                addedStorage: added.storage,
                                 tagBytes: facts.bytes,
                                 tagType: facts.type,
                                 frontCovers: info.frontCovers.length,
@@ -1820,6 +1931,7 @@
         frontImage: frontImage,
         chooseImage: chooseImage,
         imageDimensions: imageDimensions,
+        imageFormat: imageFormat,
         typedTempPath: typedTempPath,
         typeOfPath: typeOfPath,
         listCovers: listCovers,

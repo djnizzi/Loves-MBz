@@ -11,6 +11,18 @@ release has artwork; the images themselves come from a second host, with its own
 URLs, its own failures and its own storage model in MediaMonkey — and where each
 size goes is yours to decide.
 
+- **The report says which host call changed the picture.** A host that stores a
+  picture of its own can change the image at either of two calls —
+  `addCoverAsync`, which is handed the file, or `commitAsync`, which writes the
+  tag — and a report that only compared the tag with the file could not say
+  which, so every attempt at a fix had to guess. The press now reads the cover
+  the add answered, before any commit, and keeps its format and size
+  (`addedType`, `addedBytes`) beside the tag's: the status line says either that
+  the add had already answered the PNG, or that the add had answered the JPEG
+  and the commit is what re-encoded it. The format the host was given is read
+  from the image's own first bytes rather than from the extension of the file it
+  was written under (`imageFormat`), so a PNG the archive served for a `.jpg`
+  URL can no longer be reported as a JPEG.
 - **The commit puts the picture in the tag, as MediaMonkey's own add does.**
   MediaMonkey's Artwork tab adds a picture and saves the track, and a JPEG
   added there stays a JPEG at its own size; it never asks for the picture to be

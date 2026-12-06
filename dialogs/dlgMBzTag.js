@@ -25,10 +25,10 @@ localRequirejs('mbzMbgid');
  * carries its channel separately, so a test build names it there.
  */
 var ADDON_VERSION = '0.9.0';
-    var BUILD_CHANNEL = 'rc23';   // '' for a release build
+    var BUILD_CHANNEL = 'rc24';   // '' for a release build
 
 /* Filled in by tools/build-mmip.js; empty when the dialog runs from source. */
-var BUILD_TIME = '2026-12-05 14:40';
+var BUILD_TIME = '2026-12-06 12:04';
 
 /* Restored whenever a release finally loads, so an error note does not linger. */
 var DEFAULT_NOTE = _('Nothing is written until Apply. Closing the window writes nothing.');
@@ -3231,7 +3231,24 @@ function init(params) {
                 : sprintf(_('The image the host was given is %s'), given);
         }
 
-        return said ? said + '.' : '';
+        // Which of the host's two calls changed the picture. The add answered
+        // with a picture of its own before anything was committed, so the
+        // report can place a re-encoding at the add or at the commit instead of
+        // only saying the tag copy is not the file (0.9.0-rc24).
+        var stop = '.';
+
+        if (converted && (stored.addedType || stored.addedBytes)) {
+            var addedAt = sizeText(stored.addedBytes);
+            var addedWas = (stored.addedType || _('a picture'))
+                + (addedAt ? sprintf(_(' (%s)'), addedAt) : '');
+
+            said += ' ' + (stored.addedType === tagType
+                ? sprintf(_('The add had already answered %s, so the host re-encoded the picture when it added it.'), addedWas)
+                : sprintf(_('The add had answered %s, so the commit is what re-encoded it.'), addedWas));
+            stop = '';
+        }
+
+        return said ? said + stop : '';
     }
 
     /** One sentence per destination: what was written, kept, skipped, failed. */

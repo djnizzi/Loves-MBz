@@ -752,8 +752,24 @@ assert.match(dialogCode, /stored\.frontCovers > 1/,
     'a tag that kept a second front cover says so instead of naming a format');
 assert.match(artCode, /frontCovers: info\.frontCovers\.length/,
     'and the press records how many front covers the tag holds after it');
-assert.match(artCode, /result\.stored = \{[\s\S]{0,240}?tagBytes:/,
+assert.match(artCode, /result\.stored = \{[\s\S]{0,400}?tagBytes:/,
     'the press records what the host stored, what it was given and the growth');
+
+// A host that stores its own image can change the picture at either call, so
+// the press reads the add's own answer before any commit and the report says
+// which of the two re-encoded it (0.9.0-rc24).
+assert.match(artCode, /function imageFormat\(buffer\)/,
+    'a picture\'s format is read from its own bytes, never from a file name');
+assert.match(artCode, /type: imageFormat\(buffer\)/,
+    'and the size probe answers it beside the pixels it found');
+assert.match(artCode, /async function coverAddedFactsAsync\(cover\)/,
+    'the add\'s own answer is read before any commit');
+assert.match(artCode, /var givenType = \(await probedTypeAsync\(coverUrl\)\) \|\| typeOfPath\(coverFile\);/,
+    'the format the host was given is the image\'s own, with the file name only as a fallback');
+assert.match(artCode, /addedType: added\.type/,
+    'and recorded beside the format the tag ended up with');
+assert.match(dialogCode, /The add had answered/,
+    'the report places a re-encoding at the add or at the commit');
 assert.match(artCode, /function listCovers\(list\)/,
     'the host\'s cover list is read whatever shape it hands back');
 assert.match(artCode, /typeof list\.removeAsync === 'function'/,
@@ -834,6 +850,22 @@ function hostFilesystem(exists, remove) {
 }
 
 global.app.filesystem = hostFilesystem();
+
+// The format is the bytes', not the name's: the archive can answer a PNG for a
+// URL that ends `.jpg`, and a report that trusted the extension called it a
+// JPEG (0.9.0-rc24).
+assert.strictEqual(
+    art.imageFormat(new Uint8Array([0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10, 0x4A, 0x46, 0x49, 0x46, 0x00, 0x01])),
+    'image/jpeg', 'a JPEG header is a JPEG whatever the file is called');
+assert.strictEqual(
+    art.imageFormat(new Uint8Array([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D])),
+    'image/png', 'and a PNG header is a PNG');
+assert.strictEqual(
+    art.imageFormat(new Uint8Array([0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0A, 0x0B])),
+    '', 'and bytes that say nothing are no format at all');
+assert.strictEqual(
+    art.imageFormat(new Uint8Array([0x89, 0x50, 0x4E])), '',
+    'too few bytes to say are no format either');
 
 // A `Cover` never writes a file any more: the folder half is a download, so a
 // cover is only ever made for a tag.
@@ -1085,12 +1117,22 @@ const artIndex = art.parseIndex({ images: [{
     assert.deepStrictEqual(convertedRun.choices[0].stored, {
         givenBytes: IMAGE_BYTES,
         givenType: 'image/jpeg',
+        addedType: 'image/jpeg',
+        addedBytes: IMAGE_BYTES,
+        addedStorage: 1,
         tagBytes: TAG_BYTES,
         tagType: 'image/png',
         frontCovers: 1,
         movedIntoTag: false,
         grown: TAG_BYTES
     }, 'what the host kept is recorded beside what it was given');
+
+    // The add answered a JPEG and the tag holds a PNG: this is the one shape of
+    // answer that places the change at the commit rather than at the add
+    // (0.9.0-rc24).
+    assert.notStrictEqual(convertedRun.choices[0].stored.addedType,
+        convertedRun.choices[0].stored.tagType,
+        'the add and the commit are told apart, so the report can say which changed the picture');
 
     // The host is given the file under a name that says what the image is. The
     // name a temp path carries says nothing, and that is what came back as a
@@ -1198,6 +1240,9 @@ const artIndex = art.parseIndex({ images: [{
     assert.strictEqual(hostListRun.choices[0].stored.tagType, 'image/jpeg',
         'and the report measures that picture, not the PNG it replaced');
     assert.strictEqual(hostListRun.choices[0].stored.tagBytes, IMAGE_BYTES);
+    assert.strictEqual(hostListRun.choices[0].stored.addedType, 'image/jpeg',
+        'what the add answered is kept, so a host that changes the picture later is placed');
+    assert.strictEqual(hostListRun.choices[0].stored.addedBytes, IMAGE_BYTES);
     assert.strictEqual(hostListRun.choices[0].stored.givenType, 'image/jpeg');
     assert.strictEqual(hostTrack.commits, 1, 'one commit, after the swap');
 
@@ -1320,6 +1365,34 @@ const artIndex = art.parseIndex({ images: [{
         'which the report says, so the format a host changes is placed at the move');
     assert.strictEqual(fileOnlyRun.choices[0].stored.tagType, 'image/jpeg',
         'the picture the host was given');
+
+    // A host that re-encodes at the add: its own answer, read before any commit,
+    // already names the PNG. A report that only compared the tag with the file
+    // could not tell this from a host that re-encodes at the commit (0.9.0-rc24).
+    const addSidePng = fakeTrack('C:\\Music\\A\\55.mp3');
+    addSidePng.addCoverAsync = async function (coverFile) {
+        const cover = fakeCover(1);
+        cover.source = coverFile;
+        cover.pictureType = 'image/png';
+        cover.bytes = TAG_BYTES;
+        this.added.push(cover);
+        this.covers.push(cover);
+        return cover;
+    };
+
+    const addSideRun = await art.applyCoverAsync(
+        { index: artIndex, tracks: [addSidePng], replace: false },
+        [{ size: '500', where: 'tag', name: 'cover-500' }]
+    );
+
+    assert.strictEqual(addSideRun.choices[0].stored.addedType, 'image/png',
+        'the add\'s own answer is what the report reads');
+    assert.strictEqual(addSideRun.choices[0].stored.addedBytes, TAG_BYTES,
+        'with the size the host named for it');
+    assert.strictEqual(addSideRun.choices[0].stored.tagType, 'image/png',
+        'so the add and the tag name one format');
+    assert.strictEqual(addSideRun.choices[0].stored.givenType, 'image/jpeg',
+        'and the file it was handed was still a JPEG: the picture changed with the add');
 
     // A front cover the host's own list holds keeps the track unless the tick
     // is set: the list has to be read for that to be seen at all.
