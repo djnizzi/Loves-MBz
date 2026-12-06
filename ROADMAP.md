@@ -768,7 +768,7 @@ The All/None control (3.2) is partly answered by the tag set and only needs the
 per-scope counts. Cover art left this list: UI 3.3 is scoped into 0.9.0 and
 lands there as a tab, not in the header.
 
-## 0.9.0 — cover art
+## 0.9.0 "Now With Covers" (2026-12-06)
 
 Scoped 2026-11-30 against the
 [Cover Art Archive API](https://musicbrainz.org/doc/Cover_Art_Archive/API).
@@ -1091,8 +1091,9 @@ selected files are two entries with their counts, exactly as for an album.
 
 ### Checklist
 
-Built as `0.9.0-rc26` on 2026-12-06; the MediaMonkey checks at the end of this
-list are still open.
+Released as `0.9.0 "Now With Covers"` on 2026-12-06. The three checks at the end
+of this list are the ones a person runs by hand in MediaMonkey; they stay open
+until someone does.
 
 - [x] `mbzArt.js`: index, image choice, size fallback, the setting, the download
       and the write, with the archive's errors as its own.

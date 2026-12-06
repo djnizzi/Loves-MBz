@@ -4,7 +4,7 @@ All notable changes to Loves MBz, newest first. Version numbers match
 `info.json` and the git tags. A test build names its channel in the window
 footer and in the package, because `info.json` must stay three numbers.
 
-## 0.9.0 (unreleased)
+## 0.9.0 "Now With Covers" (2026-12-06)
 
 Cover art, from the Cover Art Archive. The release lookup already says whether a
 release has artwork; the images themselves come from a second host, with its own
