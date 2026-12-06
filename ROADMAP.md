@@ -1091,7 +1091,7 @@ selected files are two entries with their counts, exactly as for an album.
 
 ### Checklist
 
-Built as `0.9.0-rc25` on 2026-12-06; the MediaMonkey checks at the end of this
+Built as `0.9.0-rc26` on 2026-12-06; the MediaMonkey checks at the end of this
 list are still open.
 
 - [x] `mbzArt.js`: index, image choice, size fallback, the setting, the download

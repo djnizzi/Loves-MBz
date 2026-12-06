@@ -25,10 +25,10 @@ localRequirejs('mbzMbgid');
  * carries its channel separately, so a test build names it there.
  */
 var ADDON_VERSION = '0.9.0';
-    var BUILD_CHANNEL = 'rc25';   // '' for a release build
+    var BUILD_CHANNEL = 'rc26';   // '' for a release build
 
 /* Filled in by tools/build-mmip.js; empty when the dialog runs from source. */
-var BUILD_TIME = '2026-12-06 13:19';
+var BUILD_TIME = '2026-12-06 18:30';
 
 /* Restored whenever a release finally loads, so an error note does not linger. */
 var DEFAULT_NOTE = _('Nothing is written until Apply. Closing the window writes nothing.');
@@ -2557,7 +2557,6 @@ function init(params) {
         var previewRow = makeNode('div', 'flex row mbzCoverPreviewRow mbzHidden', 'coverPreviewRow');
         var preview = makeNode('img', 'mbzCoverPreview', 'coverPreview');
         var previewText = makeNode('div', 'mbzCoverPreviewText', 'coverPreviewText');
-        var heading = makeNode('div', 'mbzCoverHeading', 'coverHeading');
         var library = makeNode('div', 'mbzNote', 'coverLibrary');
         var sourceLine = makeNode('div', 'mbzNote mbzCoverSource mbzHidden', 'coverSource');
         var scopeLine = makeNode('div', 'mbzNote mbzHidden', 'coverScope');
@@ -2581,8 +2580,6 @@ function init(params) {
         var overwriteRow = makeNode('div', 'flex row mbzCoverReplace mbzHidden', 'coverOverwriteRow');
         var overwriteBox = coverCheckbox(false);
         var overwriteLabel = makeNode('label', '', '', _('Replace a file of that name already in the album folder'));
-        var nameNote = makeNode('div', 'mbzNote mbzCoverNameNote', 'coverNameNote',
-            _('These names apply to this window; set them for every album in Tools \u2192 Addons \u2192 Loves MBz \u2192 Configure.'));
         var actions = makeNode('div', 'flex row mbzCoverActions');
         var button = makeNode('div', 'button mbzButton mbzPrimary', 'btnSaveCover', _('Save cover art'));
         var retry = makeNode('div', 'button mbzButton mbzHidden', 'btnCoverRetry', _('Try again'));
@@ -2596,11 +2593,18 @@ function init(params) {
         table.appendChild(thead);
         table.appendChild(body);
         previewRow.appendChild(preview);
-        previewText.appendChild(heading);
         previewText.appendChild(library);
         previewText.appendChild(sourceLine);
         previewText.appendChild(scopeLine);
         previewRow.appendChild(previewText);
+        // Blank rows around the cover and around the folder line: the sentence,
+        // the picture, the sizes, the folder and the tick read as separate
+        // groups instead of one run of lines. A hidden row takes no margin, so
+        // the gaps appear with the panel's own blocks and never on their own.
+        previewRow.style.marginTop = '1em';
+        previewRow.style.marginBottom = '1em';
+        folderRow.style.marginTop = '1em';
+        folderRow.style.marginBottom = '1em';
         // Without the tick the file that is there is kept and this one is
         // written beside it as `cover_2.jpg`.
         overwriteLabel.title = _('Without this tick, a file of that name is kept and the new one is written under another name (cover_2.jpg).');
@@ -2616,14 +2620,12 @@ function init(params) {
         panel.appendChild(table);
         panel.appendChild(folderRow);
         panel.appendChild(overwriteRow);
-        panel.appendChild(nameNote);
         panel.appendChild(actions);
 
         UI.panelCover = panel;
         UI.coverStatus = status;
         UI.coverPreviewRow = previewRow;
         UI.coverPreview = preview;
-        UI.coverHeading = heading;
         UI.coverLibrary = library;
         UI.coverSource = sourceLine;
         UI.coverScope = scopeLine;
@@ -2782,7 +2784,6 @@ function init(params) {
 
         show(UI.coverTable, ready);
         show(UI.coverPreviewRow, ready);
-        show(UI.coverNameNote, ready);
         show(UI.btnSaveCover, ready && !state.readOnly);
         show(UI.coverResult, ready || !!cover.result);
 
@@ -2807,17 +2808,10 @@ function init(params) {
         }
 
         if (!ready) {
-            if (UI.coverHeading) UI.coverHeading.textContent = '';
             if (UI.coverFolderRow) show(UI.coverFolderRow, false);
             if (UI.coverOverwriteRow) show(UI.coverOverwriteRow, false);
             return;
         }
-
-        var title = cover.index && cover.index.images && cover.index.images.length
-            ? (state.hasRelease && state.release ? mbzTagText(state.release.title) : '')
-            : '';
-
-        if (UI.coverHeading) UI.coverHeading.textContent = title;
 
         if (UI.coverPreview && cover.previewFile) {
             UI.coverPreview.src = fileUrl(cover.previewFile);
@@ -3066,8 +3060,8 @@ function init(params) {
             coverUncheck(UI.coverOverwriteBox);
 
             setCoverMessage(described.front
-                ? sprintf(_('%s approved images, with a front cover.'), described.count)
-                : sprintf(_('%s approved images, none marked front.'), described.count), false);
+                ? sprintf(_('%s available images, with a front cover.'), described.count)
+                : sprintf(_('%s available images, none marked front.'), described.count), false);
 
             refreshCoverLibraryLine();
             renderCover();
