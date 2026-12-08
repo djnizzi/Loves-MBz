@@ -380,11 +380,15 @@ heading.
   MusicBrainz on the MediaMonkey toolbar**, on unless `lovesMBzToolbarButton`
   is `false`, and **Show the MusicBrainz release page of the first selected
   track on the MediaMonkey toolbar**, off unless `lovesMBzReleaseLinkButton` is
-  `true`, both read by `init.js` when it adds the buttons — and a checkbox per
+  `true`, both read by `init.js` when it adds the buttons — **Write straight
+  quotes, apostrophes and dashes**, off unless `lovesMBzStraightenTypography`
+  is `true`, read by `describeRelease` when it builds a release's values, so
+  the three characters MusicBrainz sends become `"`, `'` and `-` — and a
+  checkbox per
   field in two groups — album fields and track fields, each labelled with the
   native column or Picard tag it is written as and marked `MediaMonkey field`
-  or `extended tag` — ticked from the saved set; `save` writes both switches and
-  the ticked keys. The
+  or `extended tag` — ticked from the saved set; `save` writes the three switches
+  and the ticked keys. The
   page cannot load `mbzApply`: MediaMonkey evaluates it from
   `dialogs/dlgAddonConfig.js`, where `localRequirejs` resolves against
   MediaMonkey's own scripts, so `localRequirejs('mbzApply')` asked for

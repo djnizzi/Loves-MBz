@@ -80,6 +80,11 @@ button in MediaMonkey's toolbar. It works on one album at a time.
   MediaMonkey toolbar**: tick that and a second, optional icon opens the release
   page of whichever track is selected first, using the release ID the columns
   already show. It is unticked by default, sends no request and writes nothing.
+  The **MusicBrainz text** group holds **Write straight quotes, apostrophes
+  and dashes** — `"`, `'` and `-` in place of the curly ones — unticked by
+  default, so an install that never opens the page still writes exactly what
+  the release spells. Ticked, it applies to every name and title Apply fills,
+  and the window's field table shows the straightened values.
 - **The exact release, not just the right group.** MediaMonkey often matches
   the release group's best-known release rather than the pressing the album is.
   The window's first card lists every release of the group with its date,
@@ -153,9 +158,9 @@ album or artist behind the selected track. Right-click a track — or use
 **Edit → Tag Tools** — and pick **MusicBrainz links** to open its release,
 release group or artist page on musicbrainz.org.
 
-Current version: **0.9.0** "Now With Covers". A test build names its
-channel (for example `0.9.0-rc1`) in the window footer and in the package, so
-two builds of the same number can be told apart.
+Current version: **0.9.1**, in its first test build (`0.9.1-rc1`). A test build
+names its channel in the window footer and in the package, so two builds of the
+same number can be told apart.
 
 ---
 

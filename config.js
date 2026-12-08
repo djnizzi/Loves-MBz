@@ -35,6 +35,7 @@
     var SETTINGS_VERSION = 1;
     var TOOLBAR_SETTING_KEY = 'lovesMBzToolbarButton';
     var RELEASE_LINK_SETTING_KEY = 'lovesMBzReleaseLinkButton';
+    var STRAIGHTEN_SETTING_KEY = 'lovesMBzStraightenTypography';
     var COVER_SETTING_KEY = 'lovesMBzCoverArt';
     var COVER_SETTING_VERSION = 1;
     /*
@@ -192,6 +193,46 @@
         try {
             if (typeof app === 'undefined' || !app.setValue) return false;
             app.setValue(RELEASE_LINK_SETTING_KEY, !!on);
+        } catch (e) {
+            return false;
+        }
+
+        return true;
+    }
+
+    /**
+     * MusicBrainz's curly quotes, apostrophes and dashes are written as the
+     * plain three characters when this is on, and left exactly as the release
+     * spells them when it is off. Off is the default: only a stored `true`
+     * changes a value, so an install that never asked writes what it always
+     * wrote. The engine reads the same setting when it describes a release.
+     */
+    function readStraighten() {
+        var apply = engine();
+
+        if (apply && typeof apply.readStraighten === 'function') return apply.readStraighten();
+
+        var stored = null;
+
+        try {
+            if (typeof app !== 'undefined' && app.getValue) {
+                stored = app.getValue(STRAIGHTEN_SETTING_KEY, false);
+            }
+        } catch (e) {
+            stored = null;
+        }
+
+        return stored === true;
+    }
+
+    function writeStraighten(on) {
+        var apply = engine();
+
+        if (apply && typeof apply.writeStraighten === 'function') return apply.writeStraighten(on);
+
+        try {
+            if (typeof app === 'undefined' || !app.setValue) return false;
+            app.setValue(STRAIGHTEN_SETTING_KEY, !!on);
         } catch (e) {
             return false;
         }
@@ -617,6 +658,9 @@
         /* The release-link switch: { box, label, text, row }, or null. */
         releaseLink: null,
 
+        /* The straight-typography switch: { box, label, text, row }, or null. */
+        straighten: null,
+
         /* The cover rows: { key, label, where, name, defaultName }, or []. */
         covers: [],
 
@@ -635,6 +679,7 @@
             this.fields = [];
             this.toolbar = null;
             this.releaseLink = null;
+            this.straighten = null;
             this.covers = [];
             this.coverStatus = null;
 
@@ -648,6 +693,7 @@
                 this.rows = [];
                 this.toolbar = null;
                 this.releaseLink = null;
+                this.straighten = null;
                 this.covers = [];
                 this.coverStatus = null;
                 drawMessage(host, phrase('The field list could not be drawn. Nothing was changed.'));
@@ -662,6 +708,7 @@
             var list = doc.createElement('div');
             var album = group(doc, phrase('Album fields'));
             var track = group(doc, phrase('Track fields'));
+            var textGroup = group(doc, phrase('MusicBrainz text'));
             var coverHost = doc.createElement('div');
             var self = this;
 
@@ -669,6 +716,7 @@
             this.fields = [];
             this.toolbar = null;
             this.releaseLink = null;
+            this.straighten = null;
             this.covers = [];
             this.coverStatus = null;
 
@@ -682,9 +730,16 @@
             this.releaseLink = controlRow(doc, readReleaseLinkButton(),
                 phrase('Show the MusicBrainz release page of the first selected track on the MediaMonkey toolbar'));
 
+            // The typography switch needs nothing from the generated list
+            // either, so it is drawn and saved like the toolbar switches.
+            this.straighten = controlRow(doc, readStraighten(),
+                phrase('Write straight quotes, apostrophes and dashes (" \' -) in place of the curly ones MusicBrainz sends'));
+
             options.appendChild(this.toolbar.row);
             options.appendChild(this.releaseLink.row);
+            textGroup.appendChild(this.straighten.row);
             host.appendChild(options);
+            host.appendChild(textGroup);
             host.appendChild(list);
 
             // Cover art is its own group, after the fields, and it needs
@@ -849,6 +904,7 @@
             // be produced by a failure.
             if (this.toolbar) writeToolbarButton(isChecked(this.toolbar.box));
             if (this.releaseLink) writeReleaseLinkButton(isChecked(this.releaseLink.box));
+            if (this.straighten) writeStraighten(isChecked(this.straighten.box));
 
             // The covers this page drew, exactly as they are on screen: a size
             // the setting does not offer is not in the table, and one the reader

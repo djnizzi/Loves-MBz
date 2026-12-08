@@ -2411,6 +2411,68 @@ global.app = {
     assert.strictEqual(configInfo.releaseLink.box.controlClass.checked, true,
         'a stored true draws that switch ticked too');
 
+    // MusicBrainz's typography is the last switch, and it is opt-in the same
+    // way: a fresh install writes exactly what the release says, and only a
+    // stored true changes the characters.
+    assert.strictEqual(
+        apply.straightenText('\u201cHello\u201d \u2014 it\u2019s \u2018fine\u2019\u2026'),
+        '"Hello" - it\'s \'fine\'\u2026',
+        'quotes, apostrophes and dashes are straightened, and nothing else is touched'
+    );
+
+    delete configSettings.lovesMBzStraightenTypography;
+    configInfo.load(configPanel, {});
+
+    assert.ok(configInfo.straighten && configInfo.straighten.box,
+        'the page draws the straight-typography switch');
+    assert.match(configInfo.straighten.text, /quotes/i,
+        'the switch must say what it changes');
+    assert.strictEqual(configInfo.straighten.box.controlClass.checked, false,
+        'straight typography is off until the page is told otherwise');
+    assert.strictEqual(apply.readStraighten(), false,
+        'with no setting stored the engine leaves the release as it is');
+
+    configInfo.straighten.box.controlClass.checked = true;
+    configInfo.save(configPanel, {});
+
+    assert.strictEqual(configSettings.lovesMBzStraightenTypography, true,
+        'save writes the straight-typography switch');
+    assert.strictEqual(apply.readStraighten(), true,
+        'the engine reads the switch the page wrote, not one of its own');
+
+    configInfo.load(configPanel, {});
+
+    assert.strictEqual(configInfo.straighten.box.controlClass.checked, true,
+        'a stored true draws that switch ticked too');
+
+    const curly = releaseFixture();
+
+    curly.title = '\u201cAn Album\u201d';
+    curly.media[0].tracks[0].title = '\u2018One\u2019 \u2013 Two';
+
+    configSettings.lovesMBzStraightenTypography = false;
+
+    const rawRelease = apply.describeRelease(curly);
+
+    assert.strictEqual(rawRelease.title, '\u201cAn Album\u201d',
+        'off, the release is read as MusicBrainz spells it');
+    assert.strictEqual(rawRelease.tracks[0].values.title, '\u2018One\u2019 \u2013 Two',
+        'off, a track title is untouched too');
+
+    configSettings.lovesMBzStraightenTypography = true;
+
+    const straightRelease = apply.describeRelease(curly);
+
+    assert.strictEqual(straightRelease.title, '"An Album"',
+        'on, the album name the window writes is straightened');
+    assert.strictEqual(straightRelease.tracks[0].values.title, "'One' - Two",
+        'on, the track title is straightened');
+    assert.strictEqual(straightRelease.tracks[0].values.albumTitle, '"An Album"',
+        'the album name a track carries is the straightened one as well');
+
+    configSettings.lovesMBzStraightenTypography = false;
+    configInfo.load(configPanel, {});
+
     // Where the host does have the engine on this window, the page asks it
     // rather than using its copy.
     const delegated = openConfig(true);

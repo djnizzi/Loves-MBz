@@ -4,6 +4,32 @@ All notable changes to Loves MBz, newest first. Version numbers match
 `info.json` and the git tags. A test build names its channel in the window
 footer and in the package, because `info.json` must stay three numbers.
 
+## 0.9.1-rc1 (2026-12-08)
+
+Straight talk. MusicBrainz keeps the typography the sleeve used: curly double
+quotes, curly apostrophes and en or em dashes. That is how the record reads,
+and they are also three characters a tag field may not hold. A new switch on
+the configuration page writes them as `"`, `'` and `-` in every name and title
+Apply fills — off until you tick it.
+
+- **The characters.** `“ ” „ ‟ « » ″` become `"`; `‘ ’ ‚ ‛ ′ ‹ ›` and the
+  backtick and spacing acute some credits use for an apostrophe become `'`;
+  and `‐ ‑ ‒ – — ― −` become `-`. Nothing else is touched: an ellipsis stays
+  an ellipsis, and an accent on a letter is part of the letter, not
+  typography.
+- **One rule, every field.** `describeRelease` straightens its whole
+  description together — album and track titles, artist credits, album artist,
+  composer, lyricist and writer, producer and remixer, labels, and every tag
+  value built from the release — so a title and the credit under it cannot
+  disagree.
+- **Off by default.** Only a stored `true` in `lovesMBzStraightenTypography`
+  changes a character, and the engine and the configuration page read and write
+  that one key. An install that never opens the page writes exactly what it
+  wrote before.
+- **The window shows what Apply would write.** The straightened values are the
+  ones in the field table and the preview, so a file that still holds the curly
+  character is offered as a change rather than rewritten silently.
+
 ## 0.9.0 "Now With Covers" (2026-12-06)
 
 Cover art, from the Cover Art Archive. The release lookup already says whether a

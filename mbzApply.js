@@ -154,6 +154,95 @@
         return true;
     }
 
+    /* ---------------------------------------------------------------- *
+     * Straight typography
+     * ---------------------------------------------------------------- */
+
+    var STRAIGHTEN_KEY = 'lovesMBzStraightenTypography';
+
+    /*
+     * MusicBrainz keeps the typography the sleeve used: curly double quotes,
+     * curly apostrophes and en or em dashes. They are how the record spells
+     * its title, and they are also the three characters that do not sort, do
+     * not search and do not match the plain one a file already holds. This is
+     * a setting, not a rule: a fresh install writes exactly what the release
+     * says, and only a stored `true` changes the characters.
+     */
+    var STRAIGHTEN_RULES = [
+        // Double quotes, including the low, reversed and angle forms, and the
+        // double prime that stands in for one.
+        [/[\u00ab\u00bb\u201c\u201d\u201e\u201f\u2033]/g, '"'],
+        // Apostrophes and single quotes, the single angle quotes, and the
+        // primes and spacing accents some credits use for an apostrophe.
+        [/[\u2018\u2019\u201a\u201b\u2032\u2039\u203a\u0060\u00b4]/g, "'"],
+        // Hyphen, non-breaking hyphen, figure, en, em and horizontal bar, and
+        // the minus sign.
+        [/[\u2010\u2011\u2012\u2013\u2014\u2015\u2212]/g, '-']
+    ];
+
+    /** The release's text with the three characters a tag field expects. */
+    function straightenText(value) {
+        var result = String(value === undefined || value === null ? '' : value);
+
+        STRAIGHTEN_RULES.forEach(function (rule) {
+            result = result.replace(rule[0], rule[1]);
+        });
+
+        return result;
+    }
+
+    /** @returns {boolean} true only when the configuration page stored true. */
+    function readStraighten() {
+        var stored = null;
+
+        try {
+            if (typeof app !== 'undefined' && app.getValue) {
+                stored = app.getValue(STRAIGHTEN_KEY, false);
+            }
+        } catch (e) {
+            stored = null;
+        }
+
+        return stored === true;
+    }
+
+    /** @returns {boolean} false when the setting could not be written. */
+    function writeStraighten(on) {
+        try {
+            if (typeof app === 'undefined' || !app.setValue) return false;
+            app.setValue(STRAIGHTEN_KEY, !!on);
+        } catch (e) {
+            return false;
+        }
+
+        return true;
+    }
+
+    /**
+     * Every string a release supplies, straightened together: a title, a name
+     * in a credit and a label must not disagree about which apostrophe they
+     * use. One walk over the release's own values, so a field added later is
+     * covered without a second list to keep in step.
+     */
+    function straightenRelease(described) {
+        function walk(map) {
+            Object.keys(map).forEach(function (key) {
+                if (typeof map[key] === 'string') map[key] = straightenText(map[key]);
+            });
+        }
+
+        described.title = straightenText(described.title);
+        described.artist = straightenText(described.artist);
+        walk(described.albumTags);
+
+        described.tracks.forEach(function (track) {
+            walk(track.values);
+            walk(track.trackTags);
+        });
+
+        return described;
+    }
+
     function text(value) {
         return String(value === undefined || value === null ? '' : value).trim();
     }
@@ -415,7 +504,7 @@
             });
         });
 
-        return {
+        var described = {
             id: text(release.id),
             title: text(release.title),
             artist: creditText(credit),
@@ -424,6 +513,8 @@
             mediaCount: media.length,
             firstDisc: leadingInt(media[0] && media[0].position) || 1
         };
+
+        return readStraighten() ? straightenRelease(described) : described;
     }
 
     /**
@@ -1245,6 +1336,9 @@
         readFieldSet: readFieldSet,
         writeFieldSet: writeFieldSet,
         describeRelease: describeRelease,
+        straightenText: straightenText,
+        readStraighten: readStraighten,
+        writeStraighten: writeStraighten,
         collectTracks: collectTracks,
         collectSelectionAsync: collectSelectionAsync,
         resolveTagScope: resolveTagScope,
