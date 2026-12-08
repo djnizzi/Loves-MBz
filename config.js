@@ -36,6 +36,7 @@
     var TOOLBAR_SETTING_KEY = 'lovesMBzToolbarButton';
     var RELEASE_LINK_SETTING_KEY = 'lovesMBzReleaseLinkButton';
     var STRAIGHTEN_SETTING_KEY = 'lovesMBzStraightenTypography';
+    var CAPITALIZE_SETTING_KEY = 'lovesMBzCapitalizeWords';
     var COVER_SETTING_KEY = 'lovesMBzCoverArt';
     var COVER_SETTING_VERSION = 1;
     /*
@@ -233,6 +234,46 @@
         try {
             if (typeof app === 'undefined' || !app.setValue) return false;
             app.setValue(STRAIGHTEN_SETTING_KEY, !!on);
+        } catch (e) {
+            return false;
+        }
+
+        return true;
+    }
+
+    /**
+     * The second text switch: every word's first letter raised, instead of the
+     * sentence case MusicBrainz writes. Off is the default and only a stored
+     * `true` changes a value, so an install that never asked writes what it
+     * always wrote. The engine reads the same setting when it describes a
+     * release, after the straightening switch.
+     */
+    function readCapitalize() {
+        var apply = engine();
+
+        if (apply && typeof apply.readCapitalize === 'function') return apply.readCapitalize();
+
+        var stored = null;
+
+        try {
+            if (typeof app !== 'undefined' && app.getValue) {
+                stored = app.getValue(CAPITALIZE_SETTING_KEY, false);
+            }
+        } catch (e) {
+            stored = null;
+        }
+
+        return stored === true;
+    }
+
+    function writeCapitalize(on) {
+        var apply = engine();
+
+        if (apply && typeof apply.writeCapitalize === 'function') return apply.writeCapitalize(on);
+
+        try {
+            if (typeof app === 'undefined' || !app.setValue) return false;
+            app.setValue(CAPITALIZE_SETTING_KEY, !!on);
         } catch (e) {
             return false;
         }
@@ -661,6 +702,9 @@
         /* The straight-typography switch: { box, label, text, row }, or null. */
         straighten: null,
 
+        /* The capitalization switch: { box, label, text, row }, or null. */
+        capitalize: null,
+
         /* The cover rows: { key, label, where, name, defaultName }, or []. */
         covers: [],
 
@@ -680,6 +724,7 @@
             this.toolbar = null;
             this.releaseLink = null;
             this.straighten = null;
+            this.capitalize = null;
             this.covers = [];
             this.coverStatus = null;
 
@@ -694,6 +739,7 @@
                 this.toolbar = null;
                 this.releaseLink = null;
                 this.straighten = null;
+                this.capitalize = null;
                 this.covers = [];
                 this.coverStatus = null;
                 drawMessage(host, phrase('The field list could not be drawn. Nothing was changed.'));
@@ -717,6 +763,7 @@
             this.toolbar = null;
             this.releaseLink = null;
             this.straighten = null;
+            this.capitalize = null;
             this.covers = [];
             this.coverStatus = null;
 
@@ -735,9 +782,13 @@
             this.straighten = controlRow(doc, readStraighten(),
                 phrase('Write straight quotes, apostrophes and dashes (" \' -) in place of the curly ones MusicBrainz sends'));
 
+            this.capitalize = controlRow(doc, readCapitalize(),
+                phrase('Capitalize every word (The, In) instead of the sentence case MusicBrainz writes'));
+
             options.appendChild(this.toolbar.row);
             options.appendChild(this.releaseLink.row);
             textGroup.appendChild(this.straighten.row);
+            textGroup.appendChild(this.capitalize.row);
             host.appendChild(options);
             host.appendChild(textGroup);
             host.appendChild(list);
@@ -905,6 +956,7 @@
             if (this.toolbar) writeToolbarButton(isChecked(this.toolbar.box));
             if (this.releaseLink) writeReleaseLinkButton(isChecked(this.releaseLink.box));
             if (this.straighten) writeStraighten(isChecked(this.straighten.box));
+            if (this.capitalize) writeCapitalize(isChecked(this.capitalize.box));
 
             // The covers this page drew, exactly as they are on screen: a size
             // the setting does not offer is not in the table, and one the reader

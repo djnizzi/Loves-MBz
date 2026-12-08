@@ -159,6 +159,7 @@
      * ---------------------------------------------------------------- */
 
     var STRAIGHTEN_KEY = 'lovesMBzStraightenTypography';
+    var CAPITALIZE_KEY = 'lovesMBzCapitalizeWords';
 
     /*
      * MusicBrainz keeps the typography the sleeve used: curly double quotes,
@@ -218,21 +219,89 @@
         return true;
     }
 
-    /**
-     * Every string a release supplies, straightened together: a title, a name
-     * in a credit and a label must not disagree about which apostrophe they
-     * use. One walk over the release's own values, so a field added later is
-     * covered without a second list to keep in step.
+    /*
+     * Where a word starts: the beginning of the value, after whitespace, and
+     * after the punctuation a title puts between words. An apostrophe is not a
+     * word start, so `don't` becomes `Don't` and never `Don'T`.
      */
-    function straightenRelease(described) {
+    var CAPITAL_BOUNDARY = /[\s\-\u2010\u2011\u2012\u2013\u2014\u2015\/:\u0028\u005b\u007b!"\u00ab\u00bb\u201c\u201d\u201e\u201f\u2033\u2039\u203a]/;
+
+    /**
+     * The first letter of every word raised, and nothing else in the word
+     * changed. MusicBrainz writes English titles in sentence case, with `the`,
+     * `of` and `in` lowercase; many sleeves print a capital on every word. A
+     * word that already carries its own capitals stays as it is, because only
+     * a lowercase first letter is raised.
+     */
+    function capitalizeText(value) {
+        var source = String(value === undefined || value === null ? '' : value);
+        var result = '';
+        var start = true;
+
+        for (var i = 0; i < source.length; i++) {
+            var character = source.charAt(i);
+
+            result += start ? character.toUpperCase() : character;
+            start = CAPITAL_BOUNDARY.test(character);
+        }
+
+        return result;
+    }
+
+    /** @returns {boolean} true only when the configuration page stored true. */
+    function readCapitalize() {
+        var stored = null;
+
+        try {
+            if (typeof app !== 'undefined' && app.getValue) {
+                stored = app.getValue(CAPITALIZE_KEY, false);
+            }
+        } catch (e) {
+            stored = null;
+        }
+
+        return stored === true;
+    }
+
+    /** @returns {boolean} false when the setting could not be written. */
+    function writeCapitalize(on) {
+        try {
+            if (typeof app === 'undefined' || !app.setValue) return false;
+            app.setValue(CAPITALIZE_KEY, !!on);
+        } catch (e) {
+            return false;
+        }
+
+        return true;
+    }
+
+    /**
+     * Every string a release supplies, with whichever writing rules the
+     * configuration page turned on. One walk over the release's own values, so
+     * a title, a name in a credit and a label cannot disagree, and a field
+     * added later is covered without a second list to keep in step. The text
+     * is straightened first, so the capitalization meets plain characters and
+     * a leading quote still starts a word.
+     */
+    function transformRelease(described) {
+        var straighten = readStraighten();
+        var capitalize = readCapitalize();
+
+        if (!straighten && !capitalize) return described;
+
+        function change(value) {
+            var result = straighten ? straightenText(value) : value;
+            return capitalize ? capitalizeText(result) : result;
+        }
+
         function walk(map) {
             Object.keys(map).forEach(function (key) {
-                if (typeof map[key] === 'string') map[key] = straightenText(map[key]);
+                if (typeof map[key] === 'string') map[key] = change(map[key]);
             });
         }
 
-        described.title = straightenText(described.title);
-        described.artist = straightenText(described.artist);
+        described.title = change(described.title);
+        described.artist = change(described.artist);
         walk(described.albumTags);
 
         described.tracks.forEach(function (track) {
@@ -514,7 +583,7 @@
             firstDisc: leadingInt(media[0] && media[0].position) || 1
         };
 
-        return readStraighten() ? straightenRelease(described) : described;
+        return transformRelease(described);
     }
 
     /**
@@ -1337,8 +1406,11 @@
         writeFieldSet: writeFieldSet,
         describeRelease: describeRelease,
         straightenText: straightenText,
+        capitalizeText: capitalizeText,
         readStraighten: readStraighten,
         writeStraighten: writeStraighten,
+        readCapitalize: readCapitalize,
+        writeCapitalize: writeCapitalize,
         collectTracks: collectTracks,
         collectSelectionAsync: collectSelectionAsync,
         resolveTagScope: resolveTagScope,

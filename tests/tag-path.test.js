@@ -2473,6 +2473,59 @@ global.app = {
     configSettings.lovesMBzStraightenTypography = false;
     configInfo.load(configPanel, {});
 
+    // The second text switch capitalizes each word, and only raises a letter:
+    // the rest of a word is left exactly as the release spells it.
+    assert.strictEqual(apply.capitalizeText('the weight of it'), 'The Weight Of It');
+    assert.strictEqual(apply.capitalizeText("don't stop"), "Don't Stop",
+        'an apostrophe is part of the word, not a word start');
+    assert.strictEqual(apply.capitalizeText('anti-hero (live)'), 'Anti-Hero (Live)');
+    assert.strictEqual(apply.capitalizeText('AC/DC'), 'AC/DC',
+        'a word that already carries its capitals is not lowered');
+
+    delete configSettings.lovesMBzCapitalizeWords;
+    configInfo.load(configPanel, {});
+
+    assert.ok(configInfo.capitalize && configInfo.capitalize.box,
+        'the page draws the capitalization switch');
+    assert.match(configInfo.capitalize.text, /capital/i,
+        'the switch must say what it changes');
+    assert.strictEqual(configInfo.capitalize.box.controlClass.checked, false,
+        'capitalization is off until the page is told otherwise');
+    assert.strictEqual(apply.readCapitalize(), false,
+        'with no setting stored the engine leaves the release as it is');
+
+    configInfo.capitalize.box.controlClass.checked = true;
+    configInfo.save(configPanel, {});
+
+    assert.strictEqual(configSettings.lovesMBzCapitalizeWords, true,
+        'save writes the capitalization switch');
+    assert.strictEqual(apply.readCapitalize(), true,
+        'the engine reads the switch the page wrote');
+
+    configInfo.load(configPanel, {});
+
+    assert.strictEqual(configInfo.capitalize.box.controlClass.checked, true,
+        'a stored true draws that switch ticked too');
+
+    const sentenceCase = releaseFixture();
+
+    sentenceCase.title = '\u201cthe weight of it\u201d';
+    sentenceCase.media[0].tracks[0].title = 'in the end';
+
+    configSettings.lovesMBzStraightenTypography = true;
+    configSettings.lovesMBzCapitalizeWords = true;
+
+    const capitalized = apply.describeRelease(sentenceCase);
+
+    assert.strictEqual(capitalized.title, '"The Weight Of It"',
+        'the quote is straightened first, and still starts a word');
+    assert.strictEqual(capitalized.tracks[0].values.title, 'In The End',
+        'the track title is capitalized too');
+
+    configSettings.lovesMBzStraightenTypography = false;
+    configSettings.lovesMBzCapitalizeWords = false;
+    configInfo.load(configPanel, {});
+
     // Where the host does have the engine on this window, the page asks it
     // rather than using its copy.
     const delegated = openConfig(true);

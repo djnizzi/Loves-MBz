@@ -84,7 +84,10 @@ button in MediaMonkey's toolbar. It works on one album at a time.
   and dashes** — `"`, `'` and `-` in place of the curly ones — unticked by
   default, so an install that never opens the page still writes exactly what
   the release spells. Ticked, it applies to every name and title Apply fills,
-  and the window's field table shows the straightened values.
+  and the window's field table shows the straightened values. Beside it sits
+  **Capitalize every word (The, In)**, also unticked by default, which raises
+  the first letter of every word instead of MusicBrainz's sentence case; it
+  runs after the straightening, so both can be on together.
 - **The exact release, not just the right group.** MediaMonkey often matches
   the release group's best-known release rather than the pressing the album is.
   The window's first card lists every release of the group with its date,
@@ -158,7 +161,7 @@ album or artist behind the selected track. Right-click a track — or use
 **Edit → Tag Tools** — and pick **MusicBrainz links** to open its release,
 release group or artist page on musicbrainz.org.
 
-Current version: **0.9.1**, in its first test build (`0.9.1-rc1`). A test build
+Current version: **0.9.1**, in its second test build (`0.9.1-rc2`). A test build
 names its channel in the window footer and in the package, so two builds of the
 same number can be told apart.
 

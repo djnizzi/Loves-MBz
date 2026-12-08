@@ -29,11 +29,12 @@ The contract:
 
    The one exception is the add-on's **configuration page** (`info.json`'s
    `config`, `config.js`): MediaMonkey draws it inside its Addons dialog, so
-   the page runs there. It may stage exactly four settings — the field set,
+   the page runs there. It may stage exactly five settings — the field set,
    `lovesMBzFieldSet`; whether the Tag from MusicBrainz toolbar button is drawn,
    `lovesMBzToolbarButton`; whether the optional release-page icon beside it
    is drawn, `lovesMBzReleaseLinkButton`; and whether MusicBrainz's curly
-   quotes, apostrophes and dashes are written straight, `lovesMBzStraightenTypography`
+   quotes, apostrophes and dashes are written straight, `lovesMBzStraightenTypography`;
+   and whether every word's first letter is raised, `lovesMBzCapitalizeWords`
    — written when the host's OK is pressed. It loads none of
    the add-on's modules: MediaMonkey evaluates it inside the Addons dialog,
    where `localRequirejs` resolves against MediaMonkey's own scripts, so asking

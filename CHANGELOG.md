@@ -4,6 +4,17 @@ All notable changes to Loves MBz, newest first. Version numbers match
 `info.json` and the git tags. A test build names its channel in the window
 footer and in the package, because `info.json` must stay three numbers.
 
+## 0.9.1-rc2 (2026-12-08)
+
+- **Every word gets a capital, if you want it.** The second switch in the
+  **MusicBrainz text** group, off by default, raises the first letter of every
+  word in a name or title: `the weight of it` becomes `The Weight Of It`, `in
+  the end` becomes `In The End`. Nothing else in a word is changed — an
+  apostrophe is part of the word, so `don't` is `Don't` and not `Don'T`, and a
+  word that already carries its own capitals (`AC/DC`) keeps them, because only
+  a lowercase first letter is raised. It runs after the straightening switch, so
+  the two work together.
+
 ## 0.9.1-rc1 (2026-12-08)
 
 Straight talk. MusicBrainz keeps the typography the sleeve used: curly double
