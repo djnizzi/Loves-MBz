@@ -275,13 +275,34 @@
         return true;
     }
 
+    /*
+     * A link or an ID is not prose. A URL's path and query are case-sensitive,
+     * and an ID must come back exactly as MusicBrainz sent it, so both switches
+     * leave such a value alone. The field name says it as well as the value
+     * does: every MusicBrainz ID and the Discogs link are named for what they
+     * hold, and the value itself is a link or a MusicBrainz ID.
+     */
+    var LINK_PATTERN = /:\/\/|^www\./i;
+    var MBID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    var LINK_OR_ID_KEY = /(?:id|url|uri)$/;
+
+    /** @returns {boolean} true when the value is a link or an identifier. */
+    function isLinkOrId(key, value) {
+        if (LINK_OR_ID_KEY.test(normalizeTagName(key))) return true;
+
+        var source = text(value);
+
+        return LINK_PATTERN.test(source) || MBID_PATTERN.test(source);
+    }
+
     /**
      * Every string a release supplies, with whichever writing rules the
      * configuration page turned on. One walk over the release's own values, so
      * a title, a name in a credit and a label cannot disagree, and a field
      * added later is covered without a second list to keep in step. The text
      * is straightened first, so the capitalization meets plain characters and
-     * a leading quote still starts a word.
+     * a leading quote still starts a word. A link and an ID keep their exact
+     * characters, because neither is prose.
      */
     function transformRelease(described) {
         var straighten = readStraighten();
@@ -289,19 +310,21 @@
 
         if (!straighten && !capitalize) return described;
 
-        function change(value) {
+        function change(key, value) {
+            if (isLinkOrId(key, value)) return value;
+
             var result = straighten ? straightenText(value) : value;
             return capitalize ? capitalizeText(result) : result;
         }
 
         function walk(map) {
             Object.keys(map).forEach(function (key) {
-                if (typeof map[key] === 'string') map[key] = change(map[key]);
+                if (typeof map[key] === 'string') map[key] = change(key, map[key]);
             });
         }
 
-        described.title = change(described.title);
-        described.artist = change(described.artist);
+        described.title = change('title', described.title);
+        described.artist = change('artist', described.artist);
         walk(described.albumTags);
 
         described.tracks.forEach(function (track) {

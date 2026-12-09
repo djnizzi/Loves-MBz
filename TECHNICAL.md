@@ -385,7 +385,9 @@ heading.
   is `true`, read by `describeRelease` when it builds a release's values, so
   the three characters MusicBrainz sends become `"`, `'` and `-`;
   **Capitalize every word**, off unless `lovesMBzCapitalizeWords` is `true`,
-  applied after the straightening in the same walk — and a checkbox per
+  applied after the straightening in the same walk, and both skip a field named
+  `…ID`, `…URL` or `…URI`, a value that is a link and a value shaped like a
+  MusicBrainz ID, because neither a link nor an ID is prose — and a checkbox per
   field in two groups — album fields and track fields, each labelled with the
   native column or Picard tag it is written as and marked `MediaMonkey field`
   or `extended tag` — ticked from the saved set; `save` writes the three switches

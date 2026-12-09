@@ -4,6 +4,16 @@ All notable changes to Loves MBz, newest first. Version numbers match
 `info.json` and the git tags. A test build names its channel in the window
 footer and in the package, because `info.json` must stay three numbers.
 
+## 0.9.1-rc3 (2026-12-09)
+
+- **Links and IDs are left alone.** Both text switches describe a release's
+  prose: its titles, names and labels. A URL is not prose — its path and query
+  are case-sensitive — and an ID must come back exactly as MusicBrainz sent it,
+  so neither switch now touches the Discogs link or any MusicBrainz ID. The
+  rule reads the field and the value: a field named `…ID`, `…URL` or `…URI`, a
+  value that is a link, and a value shaped like a MusicBrainz ID all pass
+  through unchanged, while the artist name beside the ID is still capitalized.
+
 ## 0.9.1-rc2 (2026-12-08)
 
 - **Every word gets a capital, if you want it.** The second switch in the

@@ -87,7 +87,9 @@ button in MediaMonkey's toolbar. It works on one album at a time.
   and the window's field table shows the straightened values. Beside it sits
   **Capitalize every word (The, In)**, also unticked by default, which raises
   the first letter of every word instead of MusicBrainz's sentence case; it
-  runs after the straightening, so both can be on together.
+  runs after the straightening, so both can be on together. Neither switch
+  touches a link or an ID: the Discogs URL and every MusicBrainz ID are written
+  exactly as MusicBrainz sends them.
 - **The exact release, not just the right group.** MediaMonkey often matches
   the release group's best-known release rather than the pressing the album is.
   The window's first card lists every release of the group with its date,

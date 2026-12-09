@@ -2522,8 +2522,41 @@ global.app = {
     assert.strictEqual(capitalized.tracks[0].values.title, 'In The End',
         'the track title is capitalized too');
 
+    // A link or an ID is not prose, so both switches leave it exactly as the
+    // release carries it. The name beside the ID is still capitalized.
+    const identifiers = releaseFixture();
+    const realFetch = global.window.mbzFetch;
+
+    identifiers['artist-credit'] = [{ name: 'Sly and the Family Stone', artist: { id: 'artist-1' } }];
+    identifiers.media[0].tracks[0].recording.id = 'recording-1';
+
+    global.window.mbzFetch = {
+        discogsUrls: () => ['https://www.discogs.com/release/123-Sly-and-the-Family-Stone']
+    };
+
+    configSettings.lovesMBzStraightenTypography = true;
+    configSettings.lovesMBzCapitalizeWords = true;
+
+    const kept = apply.describeRelease(identifiers);
+
+    global.window.mbzFetch = realFetch;
     configSettings.lovesMBzStraightenTypography = false;
     configSettings.lovesMBzCapitalizeWords = false;
+
+    assert.strictEqual(kept.albumTags.MUSICBRAINZ_ALBUMARTISTID, 'artist-1',
+        'an artist ID keeps its letters exactly');
+    assert.strictEqual(kept.tracks[0].trackTags.MUSICBRAINZ_TRACKID, 'recording-1',
+        'a recording ID keeps its letters exactly');
+    assert.strictEqual(kept.tracks[0].trackTags.MUSICBRAINZ_RELEASETRACKID, 'release-track-1',
+        'a release track ID is left alone too');
+    assert.strictEqual(kept.albumTags.discogs_url,
+        'https://www.discogs.com/release/123-Sly-and-the-Family-Stone',
+        'a URL keeps its path and its case');
+    assert.strictEqual(kept.albumTags.MUSICBRAINZ_ALBUMID, identifiers.id,
+        'a MusicBrainz ID shaped value is not capitalized');
+    assert.strictEqual(kept.tracks[0].values.artist, 'Sly And The Family Stone',
+        'the name that sits beside the ID is still capitalized');
+
     configInfo.load(configPanel, {});
 
     // Where the host does have the engine on this window, the page asks it
