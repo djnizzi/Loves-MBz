@@ -25,10 +25,10 @@ localRequirejs('mbzMbgid');
  * carries its channel separately, so a test build names it there.
  */
 var ADDON_VERSION = '0.9.1';
-    var BUILD_CHANNEL = 'rc3';   // '' for a release build
+    var BUILD_CHANNEL = 'rc4';   // '' for a release build
 
 /* Filled in by tools/build-mmip.js; empty when the dialog runs from source. */
-var BUILD_TIME = '2026-12-09 17:20';
+var BUILD_TIME = '2026-12-09 17:42';
 
 /* Restored whenever a release finally loads, so an error note does not linger. */
 var DEFAULT_NOTE = _('Nothing is written until Apply. Closing the window writes nothing.');
@@ -292,6 +292,11 @@ function init(params) {
         groupExpanded: false,
         pickedReleaseId: '',
         plan: null,
+        // The first tab's vinyl tick: this release numbers its tracks side +
+        // position on the side ("1 1", "2 1"), so match them in order. Never
+        // stored; it belongs to this window's comparison of this album, and it
+        // starts off, because most releases number a track plainly.
+        sequentialSides: false,
         // The selection's MusicBrainz tags, read for the strip and as the
         // release ID fallback. The window never writes them (0.7.2): every one
         // of those tags comes from the release it just read.
@@ -3512,8 +3517,67 @@ function init(params) {
      * Selected tracks
      * ---------------------------------------------------------------- */
 
+    /**
+     * The vinyl tick, above the matching table.
+     *
+     * A vinyl release may carry the side inside its printed track number:
+     * "1 1", "1 2", ..., "2 1". The first integer of "2 1" is 2, so six tracks
+     * share one key and the others match nothing. The tick says this release
+     * numbers its tracks side + position on the side, and the plan then matches
+     * the file's track number to the track's position on the release, in order:
+     * the first track of side 2 follows the last track of side 1. It is built
+     * here, not in the page, so an install whose page predates it gets it too.
+     */
+    function ensureVinylRow() {
+        if (UI.vinylRow || !UI.trackSection) return;
+
+        var row = makeNode('div', 'flex row', 'vinylRow');
+        var box = coverCheckbox(false);
+        var label = makeNode('label', '', '',
+            _('MusicBrainz track #s on this vinyl release are side + position on side. Match sequentially'));
+
+        row.style.alignItems = 'center';
+        row.style.gap = '8px';
+        row.style.margin = '2px 0 8px 0';
+
+        row.appendChild(box);
+        row.appendChild(label);
+
+        var table = UI.trackSection.querySelector ? UI.trackSection.querySelector('table') : null;
+        if (table && table.parentNode === UI.trackSection) UI.trackSection.insertBefore(row, table);
+        else UI.trackSection.appendChild(row);
+
+        UI.vinylRow = row;
+        UI.vinylBox = box;
+
+        window.localListen(box, 'click', function () {
+            // A host checkbox updates its own state inside its click handler, so
+            // the tick is read once that handler has finished.
+            setTimeout(function () {
+                if (window._cleanUpCalled) return;
+
+                state.sequentialSides = coverChecked(box);
+                recompareAsync();
+            }, 0);
+        });
+    }
+
+    /**
+     * Compares the release with the library again after the vinyl tick changed.
+     * The old plan is dropped first, so Apply is off while the new one is built
+     * rather than writing the previous comparison's matches.
+     */
+    function recompareAsync() {
+        if (!state.hasRelease || !state.release) return;
+
+        state.plan = null;
+        refreshApply();
+        buildPlanAsync(state.release);
+    }
+
     function renderTracks(plan) {
         scheduleTableSync();
+        ensureVinylRow();
 
         if (!UI.trackRows) return;
 
@@ -3557,6 +3621,10 @@ function init(params) {
         if (state.scope && state.scope.multiAlbum) {
             parts.push(sprintf(_('This selection spans %d albums and is treated as one release.'),
                 state.scope.albumIds.length));
+        }
+
+        if (state.sequentialSides && state.hasRelease) {
+            parts.push(_('Tracks are matched by their position on the release, in order.'));
         }
 
         var releaseTracks = plan && plan.release ? plan.release.trackCount : 0;
@@ -4487,7 +4555,9 @@ function init(params) {
         if (!apply) return Promise.resolve();
 
         return window.localPromise(
-            apply.buildSelectionPlanAsync(state.scope.tracks, release, state.tagsById)
+            apply.buildSelectionPlanAsync(state.scope.tracks, release, state.tagsById, {
+                sequentialSides: !!state.sequentialSides
+            })
         ).then(function (plan) {
             if (window._cleanUpCalled) return;
 
@@ -4962,6 +5032,11 @@ function init(params) {
             canEdit = true;
         }
         state.readOnly = !canEdit || !!window.isReadOnly;
+
+        // The page outlives an open, so a vinyl tick left on the matching card
+        // by the last album must not come back ticked on this one.
+        state.sequentialSides = false;
+        if (UI.vinylBox) coverUncheck(UI.vinylBox);
 
         show(UI.btnApply, !state.readOnly);
         show(UI.btnApplyClose, !state.readOnly);

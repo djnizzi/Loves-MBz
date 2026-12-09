@@ -4,6 +4,20 @@ All notable changes to Loves MBz, newest first. Version numbers match
 `info.json` and the git tags. A test build names its channel in the window
 footer and in the package, because `info.json` must stay three numbers.
 
+## 0.9.1-rc4 (2026-12-09)
+
+- **A vinyl release may print the side in its track number.** MusicBrainz
+  allows `1 1`, `1 2`, …, `2 1` on a single medium. We read the first integer,
+  so six tracks shared the key 1, six shared 2, and the rest matched nothing;
+  worse, the files that did match took the first of the six. The **Selected
+  tracks** card now carries a tick — **MusicBrainz track #s on this vinyl
+  release are side + position on side. Match sequentially** — off until it is
+  ticked. Ticked, the plan matches each file's track number to the track's
+  position on the release, in order: side 2's first track follows the last track
+  of side 1 (`2 1` is track 6 when side 1 has five). The window says so under
+  the header, and ticking it compares the release again before Apply is
+  available. The tick is not stored: it belongs to this album's comparison.
+
 ## 0.9.1-rc3 (2026-12-09)
 
 - **Links and IDs are left alone.** Both text switches describe a release's

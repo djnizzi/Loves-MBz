@@ -524,9 +524,20 @@
         return [];
     }
 
-    /** Everything the release supplies, before comparison with the library. */
-    function describeRelease(release) {
+    /**
+     * Everything the release supplies, before comparison with the library.
+     *
+     * `options.sequentialSides` matches a file's track number to the track's
+     * position on the release, in order, for a vinyl release whose printed
+     * number carries the side as well ("1 1", "1 2", ..., "2 1"). Reading the
+     * first integer of "2 1" gives 2, so six tracks share one key; the position
+     * is the one number such a release has, and side 2's first track follows
+     * the last track of side 1. Off unless the window's tick says so.
+     */
+    function describeRelease(release, options) {
         release = release || {};
+
+        var sequentialSides = !!(options && options.sequentialSides);
 
         var group = release['release-group'] || {};
         var credit = release['artist-credit'] || [];
@@ -556,7 +567,7 @@
         media.forEach(function (medium) {
             var disc = leadingInt(medium.position);
 
-            (medium.tracks || []).forEach(function (item) {
+            (medium.tracks || []).forEach(function (item, index) {
                 var recording = item.recording || {};
                 var trackCredit = item['artist-credit'] || credit;
                 var composerNames = workRelationNames(recording, ['composer']);
@@ -564,7 +575,9 @@
 
                 tracks.push({
                     disc: disc,
-                    track: leadingInt(item.number) || leadingInt(item.position),
+                    track: sequentialSides
+                        ? (leadingInt(item.position) || index + 1)
+                        : (leadingInt(item.number) || leadingInt(item.position)),
                     values: {
                         albumTitle: text(release.title),
                         albumArtist: albumArtist,
@@ -881,13 +894,16 @@
      * disc and track number; values that already match are left out, and each
      * field reports the library's current value beside the fetched one.
      *
+     * `options.sequentialSides` is passed to `describeRelease`, so the window's
+     * vinyl tick reaches every value this plan builds.
+     *
      * @returns {Promise<{matched: boolean, releaseTitle: string,
      *   matchedByNumberOnly: boolean, release: Object, native: Object,
      *   tags: Array<{title: string, value: string}>, labels: string[],
      *   fields: Array}>}
      */
-    async function buildPendingAsync(track, release, tagsText) {
-        var described = describeRelease(release);
+    async function buildPendingAsync(track, release, tagsText, options) {
+        var described = describeRelease(release, options);
         var disc = leadingInt(track.discNumber);
         var number = leadingInt(track.trackNumber);
 
@@ -1059,8 +1075,8 @@
      * @param {Map<number, string>|null} tagsById
      * @returns {Promise<Object>}
      */
-    async function buildSelectionPlanAsync(tracks, release, tagsById) {
-        var described = describeRelease(release);
+    async function buildSelectionPlanAsync(tracks, release, tagsById, options) {
+        var described = describeRelease(release, options);
         var list = (tracks || []).filter(function (track) { return !!track; });
         var entries = [];
         var work = [];
@@ -1087,7 +1103,7 @@
                 tagsText = tagsById.get(songId);
             }
 
-            var pending = await buildPendingAsync(track, release, tagsText);
+            var pending = await buildPendingAsync(track, release, tagsText, options);
             var entry = {
                 track: track,
                 songId: songId,

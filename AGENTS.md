@@ -211,6 +211,11 @@ pick and anything added later.
 
 - Release country, status, and type are one logical field across Picard and
   canonical spellings; update the existing spelling and collapse duplicates.
+- A vinyl release may print the side in `tracks[].number` (`1 1`, `2 1`), which
+  the first integer cannot tell apart. The **Selected tracks** card's tick sets
+  `state.sequentialSides`, and `buildSelectionPlanAsync` then matches a file's
+  track number to the track's position on the release, in order. The tick is
+  not stored, and the plain reading stays the default.
 - Fill does not offer or write `SCRIPT`. Existing values stay untouched.
 - The **Releases in this release group** card is the first card in the column
   and opens with the **Album release ID** field, above the list, with no helper

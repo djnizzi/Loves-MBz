@@ -37,9 +37,13 @@ button in MediaMonkey's toolbar. It works on one album at a time.
   configuration, each with the column or Picard tag name it is written as,
   your library's value, the release's, and how many tracks it would change.
   Every field that differs is ticked; a field whose value already matches has
-  no tick, because there is nothing to write. Unticking a field skips it for
-  this Apply only — the configuration is what keeps a field out of every
-  window. **Tags vs. Library** is the strip that compares the album's own IDs
+  no tick, because there is nothing to write. Unticking a field skips it for this Apply only — the configuration is what keeps a field out of every
+  window. The same tab's **Selected tracks** card carries one tick for a vinyl
+  release that prints the side in its track number (`1 1`, `2 1`):
+  **MusicBrainz track #s on this vinyl release are side + position on side.
+  Match sequentially**, off by default. Ticked, each file's track number is
+  matched to the track's position on the release, in order, so `2 1` is track
+  6 when side 1 has five. It is never remembered. **Tags vs. Library** is the strip that compares the album's own IDs
   with the files' tags. There is no tag editor: every MusicBrainz
   tag the window offers comes from the release it read, so Apply is the only
   thing that writes a tag. **Cover art**, the fourth, draws the cover, says

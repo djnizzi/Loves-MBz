@@ -508,6 +508,21 @@ assert.match(dialogCode, /trackWork\(handledInWindow\(work, function \(error\)/,
     'Apply, Save ID and the pick must handle their failures before trackWork wraps them');
 assert.match(dialogCode, /createElement\('style'\)/, 'a page older than the script must still get the ring');
 
+// The first tab's matching card offers a vinyl tick, off until it is ticked:
+// the release prints the side in its track number, so the files are matched to
+// the tracks' position on the release, in order.
+assert.match(dialogCode,
+    /MusicBrainz track #s on this vinyl release are side \+ position on side\. Match sequentially/,
+    'the tick must say what it does');
+assert.match(dialogCode, /sequentialSides: false/, 'the vinyl tick starts off');
+assert.match(dialogCode, /function ensureVinylRow/,
+    'the script builds the tick, so an installed page predating it gets it too');
+assert.match(dialogCode,
+    /apply\.buildSelectionPlanAsync\(state\.scope\.tracks, release, state\.tagsById, \{\s*sequentialSides: !!state\.sequentialSides/,
+    'the tick must reach the plan Apply writes');
+assert.match(dialogCode, /function recompareAsync/,
+    'changing the tick must compare the release with the library again');
+
 // The ring has to survive the host's skin sheet and an engine that ignores the
 // page's animation, so its shape is pinned inline and it turns from script.
 assert.match(dialogCode, /function pinWorkingStyle/, 'the ring must be styled inline, like the italics');
@@ -1019,6 +1034,51 @@ global.app = {
         makeTrack({ id: 7, number: 1, title: 'One (library)' }), ambiguous);
     assert.strictEqual(ambiguousMatch.matched, false,
         'a number on both discs is not guessed onto either one');
+
+    // A vinyl release may print the side in its track number: "1 1", "1 2",
+    // ..., "2 1". The first integer of "2 1" is 2, so the plain reading puts
+    // six tracks on one key; the first tab's tick matches by position instead.
+    const sides = releaseFixture();
+
+    sides.media = [{
+        position: '1',
+        tracks: [
+            ['1 1', 'Side One'], ['1 2', 'Side Two'], ['1 3', 'Side Three'],
+            ['2 1', 'Side Four'], ['2 2', 'Side Five']
+        ].map((pair, index) => ({
+            id: 'side-track-' + index,
+            position: String(index + 1),
+            number: pair[0],
+            title: pair[1],
+            length: '180000',
+            recording: { id: 'side-recording-' + index, isrcs: [] }
+        }))
+    }];
+
+    const plainSides = apply.describeRelease(sides);
+    assert.deepStrictEqual(plainSides.tracks.map((track) => track.track), [1, 1, 1, 2, 2],
+        'without the tick the side in the printed number is read as the track number');
+
+    const sequential = apply.describeRelease(sides, { sequentialSides: true });
+    assert.deepStrictEqual(sequential.tracks.map((track) => track.track), [1, 2, 3, 4, 5],
+        'with the tick the tracks are numbered in order across the sides');
+
+    const sideTracks = [1, 2, 3, 4, 5].map((number) => makeTrack({
+        id: 40 + number, number: number, title: 'Library ' + number, log: []
+    }));
+
+    const plainSidePlan = await apply.buildSelectionPlanAsync(sideTracks, sides, new Map());
+    assert.strictEqual(plainSidePlan.entries[2].matched, false,
+        'without the tick a track 3 finds nothing on a side-numbered release');
+
+    const sidePlan = await apply.buildSelectionPlanAsync(
+        sideTracks, sides, new Map(), { sequentialSides: true });
+
+    assert.deepStrictEqual(sidePlan.entries.map((entry) => entry.matched),
+        [true, true, true, true, true], 'with the tick every file finds its track');
+    assert.deepStrictEqual(sidePlan.entries.map((entry) => entry.pending.release.title),
+        ['Side One', 'Side Two', 'Side Three', 'Side Four', 'Side Five'],
+        'side 2 track 1 follows the last track of side 1');
 
     const fieldByKey = {};
     plan.fields.forEach((field) => { fieldByKey[field.key] = field; });

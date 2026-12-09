@@ -651,7 +651,10 @@ still reports the disagreement but shows no buttons.
   `loadFileTagsAsync` reads their tags from the tracks themselves, and the ID
   field's **Load** loads a release instead of writing an album row.
 - **The plan** — `mbzApply.buildSelectionPlanAsync` calls `buildPendingAsync`
-  per track, matching by disc and track number and reading the selection's
+  per track, matching by disc and track number — or by the track's position on
+  the release when the window's vinyl tick is set (`options.sequentialSides`,
+  a release whose printed number is side + position, `2 1` following the last
+  track of side 1) — and reading the selection's
   `ExtendedTags` in one database query, so the library's current value is
   reported beside the fetched one. `aggregateFields` turns the per-track work
   into one row per field, collapsing values that differ per track.
