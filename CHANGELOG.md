@@ -4,6 +4,12 @@ All notable changes to Loves MBz, newest first. Version numbers match
 `info.json` and the git tags. A test build names its channel in the window
 footer and in the package, because `info.json` must stay three numbers.
 
+## 0.9.1-rc5 (2026-12-10)
+
+- **The vinyl tick sits under the tracklist.** It read as part of the cards
+  above, so it now follows the **Selected tracks** table, where the matches it
+  changes are.
+
 ## 0.9.1-rc4 (2026-12-09)
 
 - **A vinyl release may print the side in its track number.** MusicBrainz

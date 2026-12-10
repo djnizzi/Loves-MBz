@@ -25,10 +25,10 @@ localRequirejs('mbzMbgid');
  * carries its channel separately, so a test build names it there.
  */
 var ADDON_VERSION = '0.9.1';
-    var BUILD_CHANNEL = 'rc4';   // '' for a release build
+    var BUILD_CHANNEL = 'rc5';   // '' for a release build
 
 /* Filled in by tools/build-mmip.js; empty when the dialog runs from source. */
-var BUILD_TIME = '2026-12-09 17:42';
+var BUILD_TIME = '2026-12-10 17:27';
 
 /* Restored whenever a release finally loads, so an error note does not linger. */
 var DEFAULT_NOTE = _('Nothing is written until Apply. Closing the window writes nothing.');
@@ -3518,7 +3518,7 @@ function init(params) {
      * ---------------------------------------------------------------- */
 
     /**
-     * The vinyl tick, above the matching table.
+     * The vinyl tick, under the matching table.
      *
      * A vinyl release may carry the side inside its printed track number:
      * "1 1", "1 2", ..., "2 1". The first integer of "2 1" is 2, so six tracks
@@ -3538,14 +3538,15 @@ function init(params) {
 
         row.style.alignItems = 'center';
         row.style.gap = '8px';
-        row.style.margin = '2px 0 8px 0';
+        row.style.margin = '8px 0 2px 0';
 
         row.appendChild(box);
         row.appendChild(label);
 
         var table = UI.trackSection.querySelector ? UI.trackSection.querySelector('table') : null;
-        if (table && table.parentNode === UI.trackSection) UI.trackSection.insertBefore(row, table);
-        else UI.trackSection.appendChild(row);
+        if (table && table.parentNode === UI.trackSection) {
+            UI.trackSection.insertBefore(row, table.nextSibling);
+        } else UI.trackSection.appendChild(row);
 
         UI.vinylRow = row;
         UI.vinylBox = box;
