@@ -768,6 +768,21 @@ The All/None control (3.2) is partly answered by the tag set and only needs the
 per-scope counts. Cover art left this list: UI 3.3 is scoped into 0.9.0 and
 lands there as a tab, not in the header.
 
+## 0.9.1 "Straight Talk" (2026-12-15)
+
+Two switches clean up the text Apply fills, a tick matches a side-numbered
+vinyl release in order, and an Artist ID update refreshes only its own tracks.
+
+- [x] Straighten curly quotes, apostrophes and dashes in every name and title
+      Apply fills, off by default, with links and IDs left alone.
+- [x] Raise the first letter of every word, off by default, on its own switch.
+- [x] A tick on the **Selected tracks** card for a vinyl release whose track
+      numbers carry the side; it sits under the tracklist.
+- [x] Updating the Artist ID refreshes only the affected artist row and the
+      cached IDs of its tracks, not the whole library.
+- [x] Drop the channel for release: `BUILD_CHANNEL = ''`, `LovesMBz.mmip`,
+      tag `v0.9.1`, package on the GitHub release.
+
 ## 0.9.0 "Now With Covers" (2026-12-06)
 
 Scoped 2026-11-30 against the

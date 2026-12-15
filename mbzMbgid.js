@@ -751,13 +751,15 @@
 
         await clearDbCacheAsync();
 
-        // The artist column is keyed by song, so it has to be rebuilt.
+        // The artist column is keyed by song, so the songs credited to this
+        // artist row are re-read; the rest of the cache is untouched.
         try {
-            await reload();
+            await refreshArtistRowsAsync('asg.IDArtist', [id]);
         } catch (e) {
-            log('reload after artist update failed: ' + (e && e.message ? e.message : e));
-            refreshViews();
+            log('refresh after artist update failed: ' + (e && e.message ? e.message : e));
         }
+
+        if (!window._cleanUpCalled) refreshViews();
 
         return guid;
     }

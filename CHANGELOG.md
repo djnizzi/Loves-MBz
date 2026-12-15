@@ -4,72 +4,46 @@ All notable changes to Loves MBz, newest first. Version numbers match
 `info.json` and the git tags. A test build names its channel in the window
 footer and in the package, because `info.json` must stay three numbers.
 
-## 0.9.1-rc5 (2026-12-10)
-
-- **The vinyl tick sits under the tracklist.** It read as part of the cards
-  above, so it now follows the **Selected tracks** table, where the matches it
-  changes are.
-
-## 0.9.1-rc4 (2026-12-09)
-
-- **A vinyl release may print the side in its track number.** MusicBrainz
-  allows `1 1`, `1 2`, …, `2 1` on a single medium. We read the first integer,
-  so six tracks shared the key 1, six shared 2, and the rest matched nothing;
-  worse, the files that did match took the first of the six. The **Selected
-  tracks** card now carries a tick — **MusicBrainz track #s on this vinyl
-  release are side + position on side. Match sequentially** — off until it is
-  ticked. Ticked, the plan matches each file's track number to the track's
-  position on the release, in order: side 2's first track follows the last track
-  of side 1 (`2 1` is track 6 when side 1 has five). The window says so under
-  the header, and ticking it compares the release again before Apply is
-  available. The tick is not stored: it belongs to this album's comparison.
-
-## 0.9.1-rc3 (2026-12-09)
-
-- **Links and IDs are left alone.** Both text switches describe a release's
-  prose: its titles, names and labels. A URL is not prose — its path and query
-  are case-sensitive — and an ID must come back exactly as MusicBrainz sent it,
-  so neither switch now touches the Discogs link or any MusicBrainz ID. The
-  rule reads the field and the value: a field named `…ID`, `…URL` or `…URI`, a
-  value that is a link, and a value shaped like a MusicBrainz ID all pass
-  through unchanged, while the artist name beside the ID is still capitalized.
-
-## 0.9.1-rc2 (2026-12-08)
-
-- **Every word gets a capital, if you want it.** The second switch in the
-  **MusicBrainz text** group, off by default, raises the first letter of every
-  word in a name or title: `the weight of it` becomes `The Weight Of It`, `in
-  the end` becomes `In The End`. Nothing else in a word is changed — an
-  apostrophe is part of the word, so `don't` is `Don't` and not `Don'T`, and a
-  word that already carries its own capitals (`AC/DC`) keeps them, because only
-  a lowercase first letter is raised. It runs after the straightening switch, so
-  the two work together.
-
-## 0.9.1-rc1 (2026-12-08)
+## 0.9.1 "Straight Talk" (2026-12-15)
 
 Straight talk. MusicBrainz keeps the typography the sleeve used: curly double
 quotes, curly apostrophes and en or em dashes. That is how the record reads,
-and they are also three characters a tag field may not hold. A new switch on
-the configuration page writes them as `"`, `'` and `-` in every name and title
-Apply fills — off until you tick it.
+and they are also three characters a tag field may not hold. Two switches on
+the configuration page now clean the text Apply fills, and neither touches a
+link or an ID.
 
-- **The characters.** `“ ” „ ‟ « » ″` become `"`; `‘ ’ ‚ ‛ ′ ‹ ›` and the
-  backtick and spacing acute some credits use for an apostrophe become `'`;
-  and `‐ ‑ ‒ – — ― −` become `-`. Nothing else is touched: an ellipsis stays
-  an ellipsis, and an accent on a letter is part of the letter, not
-  typography.
-- **One rule, every field.** `describeRelease` straightens its whole
-  description together — album and track titles, artist credits, album artist,
-  composer, lyricist and writer, producer and remixer, labels, and every tag
-  value built from the release — so a title and the credit under it cannot
-  disagree.
-- **Off by default.** Only a stored `true` in `lovesMBzStraightenTypography`
-  changes a character, and the engine and the configuration page read and write
-  that one key. An install that never opens the page writes exactly what it
-  wrote before.
-- **The window shows what Apply would write.** The straightened values are the
-  ones in the field table and the preview, so a file that still holds the curly
-  character is offered as a change rather than rewritten silently.
+- **The characters.** The first switch of the **MusicBrainz text** group writes
+  curly quotes, apostrophes and dashes as `"`, `'` and `-` in every name and
+  title Apply fills — off until you tick it. `“ ” „ ‟ « » ″` become `"`;
+  `‘ ’ ‚ ‛ ′ ‹ ›` and the backtick and spacing acute some
+  credits use for an apostrophe become `'`; and
+  `‐ ‑ ‒ – — ― −` become `-`. Nothing else is touched: an
+  ellipsis stays an ellipsis, and an accent on a letter is part of the letter,
+  not typography. One rule straightens the whole release description together,
+  so a title and the credit under it cannot disagree, and the field table and
+  preview show the straightened values.
+- **Every word gets a capital, if you want it.** The second switch, also off by
+  default, raises the first letter of every word in a name or title:
+  `the weight of it` becomes `The Weight Of It`. Nothing else in a word is
+  changed — an apostrophe is part of the word, so `don't` is `Don't`, and
+  `AC/DC` keeps its capitals. It runs after the straightening switch.
+- **Links and IDs are left alone.** Both switches describe a release's prose.
+  A URL is not prose — its path and query are case-sensitive — and an ID must
+  come back exactly as MusicBrainz sent it, so neither switch touches a
+  Discogs link or a MusicBrainz ID, while the artist name beside the ID is
+  still capitalized.
+- **A vinyl release may print the side in its track number.** MusicBrainz
+  allows `1 1`, `1 2`, …, `2 1` on a single medium. The **Selected tracks**
+  card now carries a tick — **MusicBrainz track #s on this vinyl release are
+  side + position on side. Match sequentially** — off until it is ticked.
+  Ticked, the plan matches each file's track number to the track's position on
+  the release, in order, and ticking it compares the release again before
+  Apply is available. The tick is not stored. It sits under the tracklist,
+  where the matches it changes are.
+- **Updating the Artist ID no longer re-reads the whole library.** **Update
+  library** in the **Tags vs. Library** tab still writes the one artist row,
+  and now refreshes only the cached artist IDs of the tracks credited to that
+  row.
 
 ## 0.9.0 "Now With Covers" (2026-12-06)
 

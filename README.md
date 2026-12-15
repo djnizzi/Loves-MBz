@@ -167,9 +167,9 @@ album or artist behind the selected track. Right-click a track — or use
 **Edit → Tag Tools** — and pick **MusicBrainz links** to open its release,
 release group or artist page on musicbrainz.org.
 
-Current version: **0.9.1**, in its second test build (`0.9.1-rc2`). A test build
-names its channel in the window footer and in the package, so two builds of the
-same number can be told apart.
+Current version: **0.9.1** "Straight Talk". A test build names its channel (for
+example `0.9.1-rc1`) in the window footer and in the package, so two builds of
+the same number can be told apart.
 
 ---
 
