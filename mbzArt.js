@@ -1313,6 +1313,7 @@
         frontImage: frontImage,
         chooseImage: chooseImage,
         imageDimensions: imageDimensions,
+        measureAsync: measureAsync,
         typedTempPath: typedTempPath,
         fileNameFor: fileNameFor,
         proposeFolder: proposeFolder,

@@ -583,12 +583,28 @@
     /**
      * The rows the window offers for one release group: the pressing's own
      * title, date, country, format, status and track count. Oldest first, because a
-     * group's dates read as a history; an undated release goes last instead of
-     * sorting as year zero, and a duplicated row is dropped.
+     * group's dates read as a history; inside one year a full date comes before
+     * a month-only date, and a month-only date before a year-only date. An
+     * undated release goes last instead of sorting as year zero, and a
+     * duplicated row is dropped.
      *
      * @param {Object} group a `release?release-group={id}&inc=media` response
      * @returns {{id: string, title: string, releases: Array}}
      */
+    /** Year, month and day of a MusicBrainz date; an absent part sorts last. */
+    function dateOrder(value) {
+        var parts = String(value || '').split('-');
+        var year = parseInt(parts[0], 10);
+        var month = parts.length > 1 ? parseInt(parts[1], 10) : NaN;
+        var day = parts.length > 2 ? parseInt(parts[2], 10) : NaN;
+
+        return [
+            isNaN(year) ? 0 : year,
+            isNaN(month) ? 99 : month,
+            isNaN(day) ? 99 : day
+        ];
+    }
+
     function releaseGroupReleases(group) {
         var rows = [];
         var seen = {};
@@ -617,7 +633,11 @@
             if (!a.date && !b.date) return a.title < b.title ? -1 : (a.title > b.title ? 1 : 0);
             if (!a.date) return 1;
             if (!b.date) return -1;
-            if (a.date !== b.date) return a.date < b.date ? -1 : 1;
+            var pa = dateOrder(a.date);
+            var pb = dateOrder(b.date);
+            for (var p = 0; p < 3; p++) {
+                if (pa[p] !== pb[p]) return pa[p] - pb[p];
+            }
             return a.trackCount - b.trackCount;
         });
 
@@ -815,12 +835,10 @@
     /**
      * Everything the preview needs for one album.
      *
-     * `Albums.MBGID` is the lookup key. When the row has none, the caller may
-     * hand in the release ID the selected tracks' own tags carry: it names the
-     * same release, and a library row MediaMonkey was never given an ID for is
-     * no reason to refuse the lookup. Nothing is written either way — Save ID
-     * is still what puts the ID on the album — and the album row always wins
-     * when it has one.
+     * The release ID the selected tracks' own `MUSICBRAINZ_ALBUMID` tag carries
+     * is the lookup key when the caller hands one in. `Albums.MBGID` is used
+     * only when the tags carry no usable release ID. Nothing is written either
+     * way — Save ID is still what puts the ID on the album.
      *
      * @param {number} albumId
      * @param {string} [tagReleaseId] the selection's MUSICBRAINZ_ALBUMID
@@ -844,11 +862,11 @@
             return result;
         }
 
-        result.releaseId = await releaseIdForAlbumAsync(result.albumId);
+        result.releaseId = normalizeReleaseId(tagReleaseId);
+        result.fromTag = !!result.releaseId;
 
         if (!result.releaseId) {
-            result.releaseId = normalizeReleaseId(tagReleaseId);
-            result.fromTag = !!result.releaseId;
+            result.releaseId = await releaseIdForAlbumAsync(result.albumId);
         }
 
         if (!result.releaseId) {

@@ -53,7 +53,7 @@ const configHtml = read('config.html');
 
 for (const name of ['coverSizes', 'readCoverSetting', 'writeCoverSetting', 'parseIndex',
     'chooseImage', 'proposeFolder', 'fileNameFor', 'applyCoverAsync', 'fetchIndexAsync',
-    'fetchGroupIndexAsync', 'imageDimensions', 'typedTempPath', 'downloadAsync']) {
+    'fetchGroupIndexAsync', 'imageDimensions', 'measureAsync', 'typedTempPath', 'downloadAsync']) {
     assert.strictEqual(typeof art[name], 'function', name + ' must be exported');
 }
 

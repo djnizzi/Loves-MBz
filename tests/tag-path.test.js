@@ -760,6 +760,17 @@ assert.strictEqual(groupList.releases[0].date, '1999-03-01');
 assert.strictEqual(groupList.releases[0].disambiguation, 'remastered');
 assert.strictEqual(groupList.releases[2].trackCount, 0, 'a release with no media has no count');
 assert.strictEqual(groupList.releases[2].date, '', 'an undated release stays empty, not year zero');
+const dateOrderList = mbzFetch.releaseGroupReleases({ releases: [
+    { id: '11111111-1111-4111-8111-111111111111', title: 'Year', date: '1961' },
+    { id: '11111111-1111-4111-8111-111111111112', title: 'Month', date: '1961-11' },
+    { id: '11111111-1111-4111-8111-111111111113', title: 'Day', date: '1961-11-15' },
+    { id: '11111111-1111-4111-8111-111111111114', title: 'Next year', date: '1962' }
+] });
+assert.deepStrictEqual(
+    dateOrderList.releases.map((release) => release.date),
+    ['1961-11-15', '1961-11', '1961', '1962'],
+    'a full date comes before a month-only date, a month-only date before a year-only date'
+);
 assert.deepStrictEqual(mbzFetch.releaseGroupReleases(null).releases, []);
 assert.deepStrictEqual(mbzFetch.releaseGroupReleases({ releases: [] }).releases, []);
 assert.deepStrictEqual(
@@ -1827,19 +1838,18 @@ global.app = {
      * 0.7.2: a library row with no release ID falls back to the tracks' tag
      * ---------------------------------------------------------------------- */
 
-    // `Albums.MBGID` is the lookup key, but MediaMonkey may never have been
-    // given one while the files themselves carry `MUSICBRAINZ_ALBUMID`. The tag
-    // names the same release, so the lookup uses it instead of refusing. The
-    // window reads it from the tags the MusicBrainz tags tab already loaded: a
-    // second read of every file would be a second cost for one setting.
+    // The tracks' own `MUSICBRAINZ_ALBUMID` tag is the lookup key when present;
+    // `Albums.MBGID` is the fallback. The window reads the tag from the tags the
+    // MusicBrainz tags tab already loaded: a second read of every file would be
+    // a second cost for one setting.
     assert.match(fetchSource, /async function previewAsync\(albumId, tagReleaseId\)/,
-        'the preview takes the tags\' release ID as a fallback');
+        'the preview takes the tracks\' release ID');
     assert.match(fetchSource, /result\.releaseId = normalizeReleaseId\(tagReleaseId\);/,
-        'the fallback is validated like any other release ID');
+        'the tag ID is validated like any other release ID');
     assert.match(dialogCode, /function taggedAlbumReleaseId\(scope\)/,
-        'the window reads the fallback from the tags it already has');
+        'the window reads the tag ID from the tags it already has');
     assert.match(dialogCode, /fetch\.previewAsync\(scope\.albumId, tagged\)/,
-        'the album row is asked first, and the tag is offered to the same lookup');
+        'the tag is offered first, and the album row is the fallback');
 
     const taggedSlice = dialogCode.slice(
         dialogCode.indexOf('function taggedAlbumReleaseId'),
@@ -1852,9 +1862,9 @@ global.app = {
     assert.strictEqual(taggedSlice.indexOf('setAlbumGuidAsync'), -1,
         'a fallback is a lookup, never a write on the album row');
 
-    // Driven through the gate itself: the row wins when it has an ID, the tag
-    // is used when it does not, and a tag that names no release still costs no
-    // request.
+    // Driven through the gate itself: the tag wins when it has a valid ID, the
+    // album row is used when the tag does not, and an invalid tag is skipped
+    // without a request only when the row is empty too.
     let albumRowId = '';
 
     global.app.db = {
@@ -1869,24 +1879,36 @@ global.app = {
     );
 
     assert.strictEqual(taggedPreview.releaseId, releaseOne,
-        'an album row with no ID must fall back to the tag');
+        'the tag ID is the lookup key');
     assert.strictEqual(taggedPreview.fromTag, true,
         'the window must know the release came from the tag');
     assert.strictEqual(taggedPreview.release.title, 'An Album',
-        'the fallback release is read like any other');
+        'the release named by the tag is read like any other');
 
     albumRowId = releaseTwo;
-    const rowFirst = await openWindow().previewAsync(778, releaseThree);
+    const tagFirst = await openWindow().previewAsync(778, releaseThree);
 
-    assert.strictEqual(rowFirst.releaseId, releaseTwo,
-        'the album row stays the lookup key when it has one');
-    assert.strictEqual(rowFirst.fromTag, false, 'a row ID is not a fallback');
+    assert.strictEqual(tagFirst.releaseId, releaseThree,
+        'the tag wins over the album row when both have an ID');
+    assert.strictEqual(tagFirst.fromTag, true, 'the tag ID is the source');
+
+    const rowFallback = await openWindow().previewAsync(780, '');
+
+    assert.strictEqual(rowFallback.releaseId, releaseTwo,
+        'the album row is used when the tracks carry no tag ID');
+    assert.strictEqual(rowFallback.fromTag, false, 'a row ID is not from a tag');
+
+    const badTagFallback = await openWindow().previewAsync(781, 'not-a-guid');
+
+    assert.strictEqual(badTagFallback.releaseId, releaseTwo,
+        'a tag that is not a release ID falls back to the album row');
+    assert.strictEqual(badTagFallback.fromTag, false, 'the row ID is the source');
 
     albumRowId = '0';
     const noUsableId = await openWindow().previewAsync(779, 'not-a-guid');
 
     assert.strictEqual(noUsableId.skipped, true,
-        'a tag that is not a release ID still means no request');
+        'a tag that is not a release ID still means no request when the row is empty');
     assert.strictEqual(noUsableId.reason, 'no-release-id');
     assert.strictEqual(noUsableId.fromTag, false);
 

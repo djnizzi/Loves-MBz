@@ -4,6 +4,19 @@ All notable changes to Loves MBz, newest first. Version numbers match
 `info.json` and the git tags. A test build names its channel in the window
 footer and in the package, because `info.json` must stay three numbers.
 
+## 0.9.2 "Real Size" (2026-12-28)
+
+- **The releases in a group list full dates before partial ones.** In the
+  **Releases in this release group** card, a full date now comes first, then a
+  month and year, then a year alone: `1961-11-15`, `1961-11`, `1961`, then
+  `1962`. Releases with no date still come last.
+- **The cover tab shows each size's real pixel size.** The **Resolution**
+  column reads the image header with a small ranged request, so a `500`
+  thumbnail that is really 300 × 300 px says `300 × 300 px`.
+- **The window loads the release named by the tracks' `MUSICBRAINZ_ALBUMID`
+  tag first.** When the tag is absent or not a valid ID, it uses the album's
+  `MBGID` from the library database as before.
+
 ## 0.9.1 "Straight Talk" (2026-12-15)
 
 Straight talk. MusicBrainz keeps the typography the sleeve used: curly double

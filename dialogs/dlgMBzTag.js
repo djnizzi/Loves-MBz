@@ -24,11 +24,11 @@ localRequirejs('mbzMbgid');
  * MediaMonkey only accepts a three-number manifest version, so a test build
  * carries its channel separately, so a test build names it there.
  */
-var ADDON_VERSION = '0.9.1';
+var ADDON_VERSION = '0.9.2';
     var BUILD_CHANNEL = '';   // '' for a release build
 
 /* Filled in by tools/build-mmip.js; empty when the dialog runs from source. */
-var BUILD_TIME = '2026-12-15 19:26';
+var BUILD_TIME = '2026-12-28 20:35';
 
 /* Restored whenever a release finally loads, so an error note does not linger. */
 var DEFAULT_NOTE = _('Nothing is written until Apply. Closing the window writes nothing.');
@@ -1219,10 +1219,10 @@ function init(params) {
 
         metaPairs = [];
         setSearch('');
-        // A release the tracks' own tag pointed at is not the album's yet: the
-        // field is where its ID becomes one, so say where it came from.
-        setNote(result && result.fromTag
-            ? _('This release ID came from the tracks\' MUSICBRAINZ_ALBUMID tag, because the album has none. Save ID puts it on the album.')
+        // The tracks' own tag wins over the album row: when it names a release
+        // the album row does not hold, Save ID is where it becomes the album's.
+        setNote(result && result.fromTag && result.releaseId !== storedAlbumReleaseId()
+            ? _('This release ID came from the tracks\' MUSICBRAINZ_ALBUMID tag. Save ID puts it on the album.')
             : DEFAULT_NOTE);
 
         addMeta(_('Artist'), mbzTagCredit(release));
@@ -1313,6 +1313,10 @@ function init(params) {
      */
     function shownAlbumReleaseId() {
         if (state.hasRelease && state.release && state.release.id) return mbzTagText(state.release.id);
+
+        var tagged = taggedAlbumReleaseId(state.scope);
+        if (tagged) return tagged;
+
         if (state.natives && state.natives.releaseId) return mbzTagText(state.natives.releaseId);
         if (state.fileReleaseId) return mbzTagText(state.fileReleaseId);
 
@@ -1400,9 +1404,9 @@ function init(params) {
                 }
                 if (state.natives) state.natives.releaseId = value || '';
 
-                // The album now points at the release it was showing, so there
-                // is no separate picking to keep.
-                state.pickedReleaseId = '';
+                // Keep the saved release loaded even when the tracks' tag
+                // still names another one; the tag wins on the next open.
+                state.pickedReleaseId = value || '';
 
                 setAlbumIdStatus(value
                     ? sprintf(_('The album release ID is now %s.'), value)
@@ -2696,6 +2700,15 @@ function init(params) {
     function coverResolutionText(choice) {
         if (!choice || !choice.url) return _('not in the archive');
 
+        // The probe's header answer: the picture's own pixel size.
+        if (choice.width && choice.height) {
+            var real = choice.width + ' \u00d7 ' + choice.height + ' px';
+
+            return choice.stepped
+                ? sprintf(_('%s (asked for %s)'), real, choice.size + ' px')
+                : real;
+        }
+
         var nominal = choice.wroteSize === 'original' ? _('original') : choice.wroteSize + ' px';
 
         return choice.stepped
@@ -2740,7 +2753,9 @@ function init(params) {
             row.appendChild(mbzTagCell(art.labelFor(choice.size)));
             row.appendChild(mbzTagCell(coverDestinationText()));
             row.appendChild(nameCell);
-            row.appendChild(mbzTagCell(coverResolutionText(choice), 'mbzNowrap'));
+            var resolutionCell = mbzTagCell(coverResolutionText(choice), 'mbzNowrap');
+            row.appendChild(resolutionCell);
+            choice.resolutionCell = resolutionCell;
 
             var tickCell = document.createElement('td');
             var box = coverCheckbox(!!choice.ticked);
@@ -3052,7 +3067,9 @@ function init(params) {
                     ticked: !!chosen,
                     url: chosen ? chosen.url : '',
                     wroteSize: chosen ? chosen.size : '',
-                    stepped: !!(chosen && chosen.stepped)
+                    stepped: !!(chosen && chosen.stepped),
+                    width: 0,
+                    height: 0
                 };
             });
 
@@ -3075,6 +3092,7 @@ function init(params) {
             // returning its promise here would hand a promise to the reader of
             // this one, and the tab has nothing to do with its answer.
             downloadPreviewAsync(token);
+            probeCoverSizesAsync(token);
 
             return null;
         });
@@ -3087,6 +3105,35 @@ function init(params) {
                 canRetryRelease(error));
             renderCover();
         })).then(function () {});
+    }
+
+    /**
+     * Reads each offered size's real pixel size from the image header, one
+     * small range request per URL, and fills that row's Resolution cell when
+     * the answer lands. A failure leaves the archive's nominal size in place.
+     */
+    function probeCoverSizesAsync(token) {
+        cover.choices.forEach(function (choice) {
+            if (!choice.url) return;
+
+            var work = art.measureAsync(cover.index, choice.size).then(function (picture) {
+                if (window._cleanUpCalled || token !== cover.token || !picture) return null;
+                if (!picture.width || !picture.height) return null;
+
+                choice.width = picture.width;
+                choice.height = picture.height;
+
+                if (choice.resolutionCell) {
+                    choice.resolutionCell.textContent = coverResolutionText(choice);
+                }
+
+                return picture;
+            });
+
+            trackWork(handledInWindow(work, function () {
+                // A probe that cannot say keeps the archive's own size text.
+            }));
+        });
     }
 
     function cleanupCoverPreview() {
@@ -4367,13 +4414,11 @@ function init(params) {
 
     /**
      * The release ID the selected tracks' own MUSICBRAINZ_ALBUMID tag carries,
-     * or ''. `Albums.MBGID` is the lookup key, but a row MediaMonkey was never
-     * given an ID for is no reason to refuse the lookup: the tag names the same
-     * release. These are the tags the window already read for the strip, so the
-     * fallback costs no extra query. The first selected track of the scope's
-     * own album is asked, because that is the album the window is looking at.
-     * Nothing is written here; Save ID and Update library are still the only
-     * ways onto the album row.
+     * or ''. This is the lookup key when present; `Albums.MBGID` is used only
+     * when no selected track of the scope's own album names a release. These
+     * are the tags the window already read for the strip, so this costs no
+     * extra query. Nothing is written here; Save ID and Update library are
+     * still the only ways onto the album row.
      */
     function taggedAlbumReleaseId(scope) {
         if (!mbz || !scope || !state.tagsById ||
@@ -4389,9 +4434,10 @@ function init(params) {
             if (!(songId > 0)) continue;
 
             var tags = mbz.parseExtendedTags(state.tagsById.get(songId) || '');
-            if (!Array.isArray(tags)) return '';
+            if (!Array.isArray(tags)) continue;
 
-            return tagTextFrom(tags, 'MUSICBRAINZ_ALBUMID');
+            var tagId = tagTextFrom(tags, 'MUSICBRAINZ_ALBUMID');
+            if (tagId) return tagId;
         }
 
         return '';

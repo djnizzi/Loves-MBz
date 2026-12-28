@@ -768,6 +768,20 @@ The All/None control (3.2) is partly answered by the tag set and only needs the
 per-scope counts. Cover art left this list: UI 3.3 is scoped into 0.9.0 and
 lands there as a tab, not in the header.
 
+## 0.9.2 "Real Size" (2026-12-28)
+
+A release list that reads by date, a cover resolution that comes from the
+image itself, and a release lookup that trusts the tracks' own release ID.
+
+- [x] In a release group, a full date sorts before a month-only date, and a
+      month-only date before a year alone.
+- [x] The cover tab reads each offered size's real pixel size from the image
+      header and shows it in the **Resolution** column.
+- [x] The window loads the tracks' `MUSICBRAINZ_ALBUMID` tag first; the
+      album's library `MBGID` is the fallback.
+- [x] Drop the channel for release: `BUILD_CHANNEL = ''`, `LovesMBz.mmip`,
+      tag `v0.9.2`, package on the GitHub release.
+
 ## 0.9.1 "Straight Talk" (2026-12-15)
 
 Two switches clean up the text Apply fills, a tick matches a side-numbered
@@ -1232,6 +1246,13 @@ until someone does.
 
 - Moved to **0.7.0**: conductor, genre and the other relational credits, with
   the rest of what the release carries.
+- **Multiple release countries:** show every country from the release events
+  in the window and the release list (for example `US, GB`), while
+  `RELEASECOUNTRY` keeps one real code. Add a preferred-country order to the
+  configuration, like Picard's Preferred Release Countries: write the first
+  release country in that order, and when none matches write the first release
+  event. The archive's single `country` field is the fallback. Do not join
+  codes with `;`, write blank, or write `XW` unless the archive lists it.
 
 ## Backlog
 
